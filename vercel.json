@@ -1,4 +1,9 @@
 {
+  "functions": {
+    "api/bot.js": { "maxDuration": 60 },
+    "api/playlist.js": { "maxDuration": 30 },
+    "api/file.js": { "maxDuration": 60 }
+  },
   "headers": [
     {
       "source": "/assets/(.*)",
