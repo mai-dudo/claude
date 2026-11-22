@@ -16,25 +16,48 @@
        --------------------------------------------------------------- */
     :root {
       --u: calc(1px / 2.83);
+      --side: 16px;           /* поля страницы слева и справа */
       --bg: #101010;          /* фон ленты */
       --fg: #f3f5f7;          /* название трека, иконка */
-      --fg2: #777777;         /* исполнитель, подпись */
+      --fg2: #777777;         /* исполнитель */
       --chip: #1e1e1e;        /* круг под кнопкой звука */
       --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
       /* тень плотная у края (2–3 px) и слабый длинный хвост вниз */
       --shadow: 0 calc(3 * var(--u)) calc(4 * var(--u)) rgba(0, 0, 0, .22),
                 0 calc(4 * var(--u)) calc(18 * var(--u)) rgba(0, 0, 0, .12);
     }
+    /* светлая тема Telegram — светлая палитра Threads; пластинка остаётся чёрной */
+    :root[data-theme="light"] { --bg: #ffffff; --fg: #000000; --fg2: #999999; --chip: #f5f5f5; }
 
     *, *::before, *::after { box-sizing: border-box; }
     html, body { margin: 0; background: var(--bg); }
     body {
       min-height: 100vh;
-      padding: 20px 16px;
+      padding: 20px var(--side);
       font-family: var(--font);
       -webkit-font-smoothing: antialiased;
       -webkit-tap-highlight-color: transparent;
     }
+    .page { max-width: 480px; margin: 0 auto; }
+
+    /* карточки листаются пальцем: лента из трёх — предыдущая, текущая, следующая */
+    .deck {
+      position: relative;
+      margin: -10px calc(-1 * var(--side)) 0;   /* во всю ширину и с запасом под тени */
+      padding: 10px 0;
+      overflow: hidden;
+      touch-action: pan-y;
+      -webkit-user-select: none;
+      user-select: none;
+    }
+    .strip {
+      display: flex;
+      width: 300%;
+      transform: translate3d(-33.3333%, 0, 0);
+      will-change: transform;
+    }
+    .card { flex: 0 0 33.3333%; min-width: 0; padding: 0 var(--side); }
+    .card.empty { visibility: hidden; }
 
     /* ---------- строка плеера ---------- */
     .mp {
@@ -57,11 +80,12 @@
       height: calc(231 * var(--u));
       border-radius: calc(16 * var(--u));
       object-fit: cover;
-      background: var(--chip);
+      background: #1e1e1e;
       box-shadow: var(--shadow);
       z-index: 2;
       display: block;
     }
+    .mp-cover, .mp-label { pointer-events: none; -webkit-user-drag: none; }
     /* тень пластинки не должна крутиться, поэтому она на обёртке */
     .mp-vinyl {
       position: absolute;
@@ -154,88 +178,67 @@
       overflow: visible;
     }
     .mp-mute svg[hidden] { display: none; }
-
-    /* подпись под плеером */
-    .mp-cap {
-      display: flex;
-      align-items: center;
-      margin-top: calc(23.5 * var(--u));
-      height: calc(45 * var(--u));
-      color: var(--fg2);
-      font-size: calc(34 * var(--u));    /* 12 px */
-      white-space: nowrap;
-    }
-    .mp-cap svg {
-      flex: none;
-      width: calc(33 * var(--u));
-      height: calc(33 * var(--u));
-      margin: 0 calc(12 * var(--u)) 0 calc(3 * var(--u));
-    }
-    .mp-try { font-weight: 600; }
+    .mp-mute:focus-visible { outline: 2px solid var(--fg2); outline-offset: 2px; }
+    /* прорезь вокруг черты — линия цвета кнопки поверх динамика */
+    .mp-cut { stroke: var(--chip); }
   </style>
 </head>
 <body>
 
-  <div class="mp" id="player">
-    <div class="mp-art">
-      <div class="mp-vinyl" aria-hidden="true">
-        <div class="mp-disc">
-          <!-- дорожки и светлый ободок; радиусы с записи (край пластинки — 102) -->
-          <svg class="mp-grooves" viewBox="-102 -102 204 204" fill="none" stroke="#fff">
-            <circle r="58.5" stroke-opacity=".06" stroke-width="1.2"/>
-            <circle r="70.5" stroke-opacity=".08" stroke-width="1.2"/>
-            <circle r="82.8" stroke-opacity=".045" stroke-width="1.8"/>
-            <circle r="98.4" stroke-opacity=".15" stroke-width="1.3"/>
-          </svg>
-          <div class="mp-sheen"></div>
-          <img class="mp-label" alt="">
+  <div class="page">
+    <div class="deck" id="deck"><div class="strip" id="strip"></div></div>
+  </div>
+
+  <template id="tpl">
+    <div class="card">
+      <div class="mp">
+        <div class="mp-art">
+          <div class="mp-vinyl" aria-hidden="true">
+            <div class="mp-disc">
+              <!-- дорожки и светлый ободок; радиусы с записи (край пластинки — 102) -->
+              <svg class="mp-grooves" viewBox="-102 -102 204 204" fill="none" stroke="#fff">
+                <circle r="58.5" stroke-opacity=".06" stroke-width="1.2"/>
+                <circle r="70.5" stroke-opacity=".08" stroke-width="1.2"/>
+                <circle r="82.8" stroke-opacity=".045" stroke-width="1.8"/>
+                <circle r="98.4" stroke-opacity=".15" stroke-width="1.3"/>
+              </svg>
+              <div class="mp-sheen"></div>
+              <img class="mp-label" alt="" draggable="false">
+            </div>
+          </div>
+          <img class="mp-cover" alt="" draggable="false">
         </div>
+
+        <div class="mp-meta">
+          <div class="mp-title"></div>
+          <div class="mp-artist"></div>
+        </div>
+
+        <button class="mp-mute" type="button" aria-label="Выключить звук">
+          <!-- звук включён -->
+          <svg class="ico-on" viewBox="-20 -20.6 40 40" aria-hidden="true">
+            <path fill="currentColor" d="M-12.6-9H-6.8v-1.92L-3.36-14.36A3.2 3.2 0 0 1 2.1-12.1V12.1A3.2 3.2 0 0 1-3.36 14.36L-6.8 10.92V9H-12.6A3 3 0 0 1-15.6 6V-6A3 3 0 0 1-12.6-9Z"/>
+            <g fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round">
+              <path d="M7.9-7.6A13.6 13.6 0 0 1 7.9 7.6"/>
+              <path d="M12.9-10.9A19.6 19.6 0 0 1 12.9 10.9"/>
+            </g>
+          </svg>
+          <!-- звук выключен: то же, перечёркнутое, с прорезью вокруг черты -->
+          <svg class="ico-off" viewBox="-20 -20.6 40 40" aria-hidden="true" hidden>
+            <path fill="currentColor" d="M-12.6-9H-6.8v-1.92L-3.36-14.36A3.2 3.2 0 0 1 2.1-12.1V12.1A3.2 3.2 0 0 1-3.36 14.36L-6.8 10.92V9H-12.6A3 3 0 0 1-15.6 6V-6A3 3 0 0 1-12.6-9Z"/>
+            <g fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round">
+              <path d="M7.9-7.6A13.6 13.6 0 0 1 7.9 7.6"/>
+              <path d="M12.9-10.9A19.6 19.6 0 0 1 12.9 10.9"/>
+            </g>
+            <path class="mp-cut" d="M-12.4-14.6L16.4 14.2" fill="none" stroke-width="7.5" stroke-linecap="round"/>
+            <path d="M-12.4-14.6L16.4 14.2" fill="none" stroke="currentColor" stroke-width="2.9" stroke-linecap="round"/>
+          </svg>
+        </button>
       </div>
-      <img class="mp-cover" alt="">
     </div>
+  </template>
 
-    <div class="mp-meta">
-      <div class="mp-title"></div>
-      <div class="mp-artist"></div>
-    </div>
-
-    <button class="mp-mute" type="button" aria-label="Выключить звук">
-      <!-- звук включён -->
-      <svg class="ico-on" viewBox="-20 -20.6 40 40" aria-hidden="true">
-        <path fill="currentColor" d="M-12.6-9H-6.8v-1.92L-3.36-14.36A3.2 3.2 0 0 1 2.1-12.1V12.1A3.2 3.2 0 0 1-3.36 14.36L-6.8 10.92V9H-12.6A3 3 0 0 1-15.6 6V-6A3 3 0 0 1-12.6-9Z"/>
-        <g fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round">
-          <path d="M7.9-7.6A13.6 13.6 0 0 1 7.9 7.6"/>
-          <path d="M12.9-10.9A19.6 19.6 0 0 1 12.9 10.9"/>
-        </g>
-      </svg>
-      <!-- звук выключен: то же, перечёркнутое, с прорезью вокруг черты -->
-      <svg class="ico-off" viewBox="-20 -20.6 40 40" aria-hidden="true" hidden>
-        <mask id="mp-cut" maskUnits="userSpaceOnUse" x="-20" y="-20.6" width="40" height="40">
-          <rect x="-20" y="-20.6" width="40" height="40" fill="#fff"/>
-          <path d="M-12.4-14.6L16.4 14.2" stroke="#000" stroke-width="7.5" stroke-linecap="round"/>
-        </mask>
-        <g mask="url(#mp-cut)">
-          <path fill="currentColor" d="M-12.6-9H-6.8v-1.92L-3.36-14.36A3.2 3.2 0 0 1 2.1-12.1V12.1A3.2 3.2 0 0 1-3.36 14.36L-6.8 10.92V9H-12.6A3 3 0 0 1-15.6 6V-6A3 3 0 0 1-12.6-9Z"/>
-          <g fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round">
-            <path d="M7.9-7.6A13.6 13.6 0 0 1 7.9 7.6"/>
-            <path d="M12.9-10.9A19.6 19.6 0 0 1 12.9 10.9"/>
-          </g>
-        </g>
-        <path d="M-12.4-14.6L16.4 14.2" stroke="currentColor" stroke-width="2.9" stroke-linecap="round"/>
-      </svg>
-    </button>
-  </div>
-
-  <div class="mp-cap" id="caption">
-    <svg viewBox="0 0 33 33" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-      <path d="M9.5 26.5V4.2L31 1v23.5M9.5 10.8L31 7.6"/>
-      <circle cx="5.2" cy="26.5" r="4.3"/>
-      <circle cx="26.7" cy="24.5" r="4.3"/>
-    </svg>
-    <span>Музыка</span>&nbsp;·&nbsp;<span class="mp-try">Попробовать</span>
-  </div>
-
-  <audio id="audio" preload="auto" loop playsinline></audio>
+  <audio id="audio" preload="auto" playsinline></audio>
 
   <script>
   (function () {
@@ -243,78 +246,393 @@
 
     var DEG_PER_SEC = 120;   // один оборот за 3 с, по часовой
     var STALL_MS = 400;      // время трека не идёт дольше — пластинка стоит
+    var BASE = -33.3333;     // сдвиг ленты, при котором видна средняя карточка, %
+    var ID_RE = /^[A-Za-z0-9]{10}$/;
+    var COLOR_RE = /^#[0-9a-f]{6}$/i;
 
     var q = new URLSearchParams(location.search);
-    var root = document.getElementById('player');
-    var audio = document.getElementById('audio');
-    var disc = root.querySelector('.mp-disc');
-    var btn = root.querySelector('.mp-mute');
-    var icoOn = btn.querySelector('.ico-on');
-    var icoOff = btn.querySelector('.ico-off');
-
-    // ---------- Telegram ----------
     var tg = window.Telegram && window.Telegram.WebApp;
-    if (tg && tg.initData !== undefined) {
+    var inTelegram = !!(tg && tg.initData);
+    var deck = document.getElementById('deck');
+    var strip = document.getElementById('strip');
+    var tpl = document.getElementById('tpl');
+    var audio = document.getElementById('audio');
+
+    // ---------- тема и Telegram ----------
+    function theme() {
+      var t = q.get('theme');
+      if (t === 'light' || t === 'dark') return t;
+      return inTelegram && tg.colorScheme === 'light' ? 'light' : 'dark';
+    }
+    function applyTheme() {
+      var light = theme() === 'light';
+      var bg = light ? '#ffffff' : '#101010';
+      document.documentElement.setAttribute('data-theme', light ? 'light' : 'dark');
+      document.querySelector('meta[name="theme-color"]').setAttribute('content', bg);
+      if (!inTelegram) return;
+      try {
+        if (tg.setHeaderColor) tg.setHeaderColor(bg);
+        if (tg.setBackgroundColor) tg.setBackgroundColor(bg);
+        if (tg.setBottomBarColor) tg.setBottomBarColor(bg);
+      } catch (e) { /* старый клиент Telegram */ }
+    }
+    applyTheme();
+    if (tg) {
       try {
         tg.ready();
         tg.expand();
-        if (tg.setHeaderColor) tg.setHeaderColor('#101010');
-        if (tg.setBackgroundColor) tg.setBackgroundColor('#101010');
-        if (tg.setBottomBarColor) tg.setBottomBarColor('#101010');
+        if (tg.BackButton) tg.BackButton.hide();
+        if (tg.disableVerticalSwipes) tg.disableVerticalSwipes();   // вертикальный свайп не сворачивает плеер
+        if (tg.onEvent) {
+          tg.onEvent('themeChanged', applyTheme);
+          tg.onEvent('activated', function () { resume(); });
+          tg.onEvent('deactivated', function () { suspend(); });
+        }
       } catch (e) { /* старый клиент Telegram */ }
     }
+    function supports(v) { return inTelegram && (!tg.isVersionAtLeast || tg.isVersionAtLeast(v)); }
+    function haptic(kind) {
+      try {
+        if (!supports('6.1') || !tg.HapticFeedback) return;
+        if (kind === 'error') tg.HapticFeedback.notificationOccurred('error');
+        else tg.HapticFeedback.selectionChanged();
+      } catch (e) { /* нет вибрации */ }
+    }
 
-    // ---------- данные трека: ?src=&cover=&title=&artist=&caption=0 ----------
-    var cover = q.get('cover') || demoCover();
-    root.querySelector('.mp-cover').src = cover;
-    root.querySelector('.mp-label').src = cover;
-    root.querySelector('.mp-title').textContent = q.get('title') || 'Название песни, которое не влезает';
-    root.querySelector('.mp-artist').textContent = q.get('artist') || 'Исполнитель';
-    if (q.get('caption') === '0') document.getElementById('caption').hidden = true;
+    // «Слушать полностью» — нижняя кнопка Telegram, если у трека есть ссылка
+    var sec = supports('7.10') && tg.SecondaryButton ? tg.SecondaryButton : null;
+    if (sec) {
+      try {
+        sec.onClick(function () {
+          var t = tracks[cur];
+          if (t && t.link) tg.openLink(t.link);
+        });
+      } catch (e) { sec = null; }
+    }
+    function updateListenButton() {
+      if (!sec) return;
+      var t = tracks[cur];
+      try {
+        if (t && t.link) {
+          var light = theme() === 'light';
+          sec.setParams({
+            text: 'Слушать полностью',
+            color: light ? '#f5f5f5' : '#1e1e1e',
+            text_color: light ? '#000000' : '#f3f5f7',
+            is_active: true,
+            is_visible: true,
+          });
+        } else {
+          sec.hide();
+        }
+      } catch (e) { /* старый клиент */ }
+    }
 
-    // ---------- вращение: идёт только пока реально идёт время трека ----------
-    var angle = 0, lastNow = 0, lastCt = -1, lastAdv = -Infinity, raf = 0;
+    // ---------- карточки ----------
+    var tracks = [], cur = 0, plId = null;
 
-    function tick(now) {
-      raf = 0;
-      if (audio.paused || audio.ended) return;
-      var ct = audio.currentTime;
-      if (ct !== lastCt) { lastCt = ct; lastAdv = now; }
-      var dt = lastNow ? Math.min(now - lastNow, 100) / 1000 : 0;
-      lastNow = now;
-      if (now - lastAdv < STALL_MS && audio.readyState >= 3) {
-        angle = (angle + dt * DEG_PER_SEC * (audio.playbackRate || 1)) % 360;
-        disc.style.transform = 'rotate(' + angle.toFixed(2) + 'deg)';
+    for (var n = 0; n < 3; n++) {
+      var card = tpl.content.firstElementChild.cloneNode(true);
+      card._disc = card.querySelector('.mp-disc');
+      card._btn = card.querySelector('.mp-mute');
+      card._on = card.querySelector('.ico-on');
+      card._off = card.querySelector('.ico-off');
+      card._angle = 0;
+      card._btn.addEventListener('click', onMute);
+      card.querySelectorAll('img').forEach(function (img) {
+        img.addEventListener('error', function () {
+          var c = img.closest('.card');
+          var ph = placeholder(c && c._colors);
+          if (img.getAttribute('src') !== ph) img.src = ph;
+        });
+      });
+      strip.appendChild(card);
+    }
+    function cards() { return strip.children; }        // [предыдущая, текущая, следующая]
+    function curCard() { return strip.children[1]; }
+
+    function fill(card, t) {
+      card.classList.toggle('empty', !t);
+      if (!t) return;
+      card._colors = t.colors;
+      var src = t.cover || placeholder(t.colors);
+      var cover = card.querySelector('.mp-cover'), label = card.querySelector('.mp-label');
+      if (cover.getAttribute('src') !== src) { cover.src = src; label.src = src; }
+      card.querySelector('.mp-title').textContent = t.title || '';
+      card.querySelector('.mp-artist').textContent = t.artist || '';
+    }
+    function render() {
+      var c = cards();
+      fill(c[0], tracks[cur - 1]);
+      fill(c[1], tracks[cur]);
+      fill(c[2], tracks[cur + 1]);
+    }
+
+    // обложки ещё нет — градиент из двух цветов обложки (их находит бот)
+    function placeholder(colors) {
+      var a = colors && COLOR_RE.test(colors[0]) ? colors[0] : '#2a2a2a';
+      var b = colors && COLOR_RE.test(colors[1]) ? colors[1] : '#141414';
+      var svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><defs><linearGradient id="g" x2="1" y2="1">' +
+        '<stop offset="0" stop-color="' + a + '"/><stop offset="1" stop-color="' + b + '"/></linearGradient></defs>' +
+        '<rect width="10" height="10" fill="url(#g)"/></svg>';
+      return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+    }
+
+    // ---------- звук ----------
+    // Обычно играет <audio>. Демо-мелодию страница сочиняет сама, и некоторые песочницы
+    // не дают <audio> проиграть её ни из blob:, ни из data: — тогда она идёт через Web Audio.
+    var mode = 'el';          // 'el' — <audio>, 'wa' — Web Audio
+    var wa = null;
+    var elBroken = false;
+    var muted = false;        // звук выключен (самим человеком или правилами автозапуска)
+    var userMuted = false;    // выключил сам — не включаем за него
+    var autoMuted = false;    // выключил браузер — включим при первом касании
+    var silent = false;       // звука нет и не будет без касания — показываем перечёркнутую иконку
+    var srcReady = false;
+    var inView = true, autoPaused = false;
+    var loadSeq = 0;
+
+    function waEnsure() {
+      if (wa) return wa;
+      var C = window.AudioContext || window.webkitAudioContext;
+      if (!C) return null;
+      var ctx = new C();
+      var gain = ctx.createGain();
+      gain.gain.value = muted ? 0 : 1;
+      gain.connect(ctx.destination);
+      wa = { ctx: ctx, gain: gain, src: null, buf: null, offset: 0, startedAt: 0, playing: false };
+      return wa;
+    }
+    function waStop(keepOffset) {
+      if (!wa || !wa.src) return;
+      var s = wa.src;
+      wa.src = null;
+      if (wa.playing && keepOffset) wa.offset = wa.ctx.currentTime - wa.startedAt;
+      wa.playing = false;
+      try { s.onended = null; s.stop(); } catch (e) { /* уже остановлен */ }
+    }
+    function waStart() {
+      if (!wa || !wa.buf) return Promise.reject(new Error('нет звука'));
+      var resumed = wa.ctx.state === 'running' ? Promise.resolve() :
+        Promise.race([wa.ctx.resume(), new Promise(function (r) { setTimeout(r, 300); })]);
+      return resumed.then(function () {
+        if (wa.ctx.state !== 'running') {
+          var err = new Error('нужно касание');
+          err.name = 'NotAllowedError';
+          throw err;
+        }
+        waStop(true);
+        var s = wa.ctx.createBufferSource();
+        var off = wa.offset % wa.buf.duration;
+        s.buffer = wa.buf;
+        s.loop = tracks.length === 1;
+        s.connect(wa.gain);
+        s.onended = function () {
+          if (wa.src !== s) return;
+          wa.src = null; wa.playing = false; wa.offset = 0;
+          onEnded();
+        };
+        s.start(0, off);
+        wa.src = s;
+        wa.startedAt = wa.ctx.currentTime - off;
+        wa.playing = true;
+        onPlaying();
+      });
+    }
+
+    function isPaused() { return mode === 'wa' ? !(wa && wa.playing) : (audio.paused || audio.ended); }
+    function position() { return mode === 'wa' ? (wa && wa.playing ? wa.ctx.currentTime - wa.startedAt : 0) : audio.currentTime; }
+    function flowing() { return mode === 'wa' ? !!(wa && wa.playing && wa.ctx.state === 'running') : audio.readyState >= 3; }
+    function setMuted(m) {
+      muted = m;
+      audio.muted = m;
+      if (wa) wa.gain.gain.value = m ? 0 : 1;
+    }
+    function pauseSound() { if (mode === 'wa') waStop(true); else audio.pause(); }
+    function playSound() {
+      if (mode === 'wa') return waStart();
+      var p = audio.play();
+      return p && p.then ? p : Promise.resolve();
+    }
+
+    // Запуск как в ленте: сразу со звуком; не пускают — без звука; и так нельзя — ждём касания.
+    function start() {
+      if (!srcReady || !inView || document.hidden) return;
+      playSound().catch(function (err) {
+        if (!err || err.name !== 'NotAllowedError') return;     // ошибки загрузки ловит onerror
+        if (!muted && mode === 'el') {
+          autoMuted = true;
+          setMuted(true);
+          refreshIcon(false);
+          return playSound().catch(function () { silent = true; refreshIcon(false); });
+        }
+        silent = true;
+        refreshIcon(false);
+      });
+    }
+
+    function onPlaying() {
+      silent = false;
+      refreshIcon(true);
+      startSpin();
+    }
+    function onEnded() {
+      if (tracks.length < 2) return;
+      if (cur < tracks.length - 1 && !drag && !busy) go(1);
+      else jump(cur < tracks.length - 1 ? cur + 1 : 0);
+    }
+
+    audio.addEventListener('play', function () { if (mode === 'el') startSpin(); });
+    audio.addEventListener('playing', function () { if (mode === 'el') onPlaying(); });
+    audio.addEventListener('ended', function () { if (mode === 'el') onEnded(); });
+    audio.addEventListener('error', onAudioError);
+
+    function onAudioError() {
+      if (mode !== 'el' || !audio.getAttribute('src')) return;
+      var t = tracks[cur];
+      if (!t) return;
+      if (t.demo != null) {
+        // blob: не играет — пробуем data:, потом Web Audio
+        if (!t.triedData && t.wav && window.FileReader) {
+          t.triedData = true;
+          var r = new FileReader();
+          r.onload = function () { if (tracks[cur] === t && mode === 'el') { audio.src = r.result; start(); } };
+          r.onerror = function () { toWebAudio(t); };
+          r.readAsDataURL(t.wav);
+          return;
+        }
+        toWebAudio(t);
+        return;
       }
-      raf = requestAnimationFrame(tick);
+      if (t.preview && plId && !t.refreshed) {
+        // ссылка на превью Deezer протухла — берём свежую и пробуем ещё раз
+        t.refreshed = true;
+        refreshPreviews().then(function () { if (tracks[cur] === t) load(cur).then(function (ok) { if (ok) start(); }); });
+        return;
+      }
+      srcReady = false;
+      silent = true;
+      refreshIcon(true);
     }
-    function startSpin() {
-      if (raf) return;
-      lastNow = 0;
-      raf = requestAnimationFrame(tick);
+
+    function toWebAudio(t) {
+      elBroken = true;
+      if (tracks[cur] !== t || !t.buffer || !waEnsure()) { silent = true; refreshIcon(true); return; }
+      audio.removeAttribute('src');
+      mode = 'wa';
+      wa.buf = t.buffer;
+      wa.offset = 0;
+      srcReady = true;
+      start();
     }
-    audio.addEventListener('play', startSpin);
-    audio.addEventListener('playing', startSpin);
 
-    // ---------- кнопка звука ----------
-    var userMuted = false;     // выключил сам — не включаем звук за него
-    var mutedShown = false;
+    // ---------- загрузка трека ----------
+    function load(i) {
+      var seq = ++loadSeq, t = tracks[i];
+      pauseSound();
+      if (wa) { waStop(false); wa.offset = 0; }
+      srcReady = false;
+      if (!t) return Promise.resolve(false);
+      return sourceOf(t, i).then(function (s) {
+        if (seq !== loadSeq) return false;                 // уже листнули дальше
+        if (!s) {
+          mode = 'el';
+          if (audio.getAttribute('src')) { audio.removeAttribute('src'); audio.load(); }
+          silent = true;
+          refreshIcon(true);
+          return false;
+        }
+        if (s.buffer) {
+          if (!waEnsure()) { silent = true; refreshIcon(true); return false; }
+          mode = 'wa';
+          wa.buf = s.buffer;
+          wa.offset = 0;
+        } else {
+          mode = 'el';
+          audio.loop = tracks.length === 1;
+          audio.src = s.url;
+        }
+        srcReady = true;
+        return true;
+      }, function () {
+        if (seq === loadSeq) { silent = true; refreshIcon(true); }
+        return false;
+      });
+    }
 
-    function showMuted(muted, animate) {
-      if (muted === mutedShown) return;
-      mutedShown = muted;
-      btn.setAttribute('aria-label', muted ? 'Включить звук' : 'Выключить звук');
-      var inc = muted ? icoOff : icoOn;
-      var out = muted ? icoOn : icoOff;
+    function sourceOf(t, i) {
+      if (t.src) return Promise.resolve({ url: t.src });
+      if (t.demo != null) return demoAudio(t).then(function () {
+        return elBroken || !t.blobUrl ? { buffer: t.buffer } : { url: t.blobUrl };
+      });
+      if (t.own) return ownUrl(i);
+      if (t.preview) return Promise.resolve({ url: t.preview });
+      return Promise.resolve(null);
+    }
+
+    // свой трек: короткая подписанная ссылка, initData показываем один раз
+    function ownUrl(i) {
+      if (!inTelegram || !plId) return Promise.resolve(null);
+      return fetch('/api/file?pl=' + plId + '&i=' + i + '&sign=1', { headers: { 'X-Init-Data': tg.initData } })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (j) { return j && j.url ? { url: j.url } : null; })
+        .catch(function () { return null; });
+    }
+
+    // ---------- первое касание и кнопка звука ----------
+    function unlock(e) {
+      if (e && e.target && e.target.closest && e.target.closest('.mp-mute')) return;   // у кнопки своя логика
+      if (autoMuted && !userMuted) { autoMuted = false; setMuted(false); }
+      if (srcReady && (isPaused() || silent)) start();
+      refreshIcon(true);
+    }
+    document.addEventListener('pointerup', unlock, true);
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'ArrowRight') { if (cur < tracks.length - 1) go(1); return; }
+      if (e.key === 'ArrowLeft') { if (cur > 0) go(-1); return; }
+      unlock(e);
+    }, true);
+
+    function onMute() {
+      if (isPaused() || silent) {
+        // ничего не играет — кнопка запускает трек со звуком
+        userMuted = false;
+        autoMuted = false;
+        setMuted(false);
+        if (!srcReady) { haptic('error'); refreshIcon(true); return; }
+        start();
+        refreshIcon(true);
+        return;
+      }
+      setMuted(!muted);
+      userMuted = muted;
+      autoMuted = false;
+      refreshIcon(true);
+    }
+
+    var shown = null;      // какая иконка сейчас на кнопках: true — перечёркнутая
+    function refreshIcon(animate) {
+      var m = muted || silent;
+      if (m === shown) return;
+      var first = shown === null;
+      shown = m;
+      var c = cards();
+      for (var i = 0; i < c.length; i++) setIcon(c[i], m, animate && !first && i === 1);
+    }
+    function setIcon(card, m, animate) {
+      var inc = m ? card._off : card._on;
+      var out = m ? card._on : card._off;
+      card._btn.setAttribute('aria-label', m ? 'Включить звук' : 'Выключить звук');
       // у <svg> нет свойства hidden, поэтому только через атрибут
-      if (!animate || !inc.animate) { out.setAttribute('hidden', ''); inc.removeAttribute('hidden'); return; }
+      var still = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (!animate || !inc.animate || still) { out.setAttribute('hidden', ''); inc.removeAttribute('hidden'); return; }
       // как на записи: старая иконка сжимается до 0.62 и гаснет за 75 мс,
       // новая проявляется на 0.62 и за 240 мс вырастает до полного размера
       inc.removeAttribute('hidden');
       out.animate(
         [{ transform: 'scale(1)', opacity: 1 }, { transform: 'scale(.62)', opacity: 0 }],
         { duration: 75, easing: 'ease-in' }
-      ).onfinish = function () { if (mutedShown === muted) out.setAttribute('hidden', ''); };
+      ).onfinish = function () { if (shown === m) out.setAttribute('hidden', ''); };
       inc.animate(
         [
           { transform: 'scale(.62)', opacity: 0 },
@@ -325,82 +643,247 @@
       );
     }
 
-    btn.addEventListener('click', function () {
-      if (audio.paused) {
-        userMuted = false;
-        audio.muted = false;
-        play();
-      } else {
-        audio.muted = !audio.muted;
-        userMuted = audio.muted;
-      }
-      showMuted(audio.muted, true);
-    });
+    // ---------- вращение: идёт только пока реально идёт время трека ----------
+    var angle = 0, lastNow = 0, lastPos = -1, lastAdv = -Infinity, raf = 0;
 
-    // ---------- автозапуск со звуком; если браузер не даёт — без звука ----------
-    function play() {
-      var p = audio.play();
-      return p && p.catch ? p : Promise.resolve();
+    function tick(now) {
+      raf = 0;
+      if (isPaused()) return;
+      var p = position();
+      if (p !== lastPos) { lastPos = p; lastAdv = now; }
+      var dt = lastNow ? Math.min(now - lastNow, 100) / 1000 : 0;
+      lastNow = now;
+      if (now - lastAdv < STALL_MS && flowing()) {
+        var rate = mode === 'el' ? (audio.playbackRate || 1) : 1;
+        angle = (angle + dt * DEG_PER_SEC * rate) % 360;
+        var c = curCard();
+        c._angle = angle;
+        c._disc.style.transform = 'rotate(' + angle.toFixed(2) + 'deg)';
+      }
+      raf = requestAnimationFrame(tick);
     }
-    function autoplay() {
-      audio.muted = false;
-      play().catch(function (err) {
-        if (err && err.name !== 'NotAllowedError') return;
-        audio.muted = true;
-        showMuted(true, false);
-        play().catch(function () { /* ждём первого касания */ });
-      });
+    function startSpin() {
+      if (raf) return;
+      lastNow = 0;
+      raf = requestAnimationFrame(tick);
     }
-    // первое касание где угодно: звук включается, если его выключил не сам человек
-    document.addEventListener('pointerdown', function first(e) {
-      if (btn.contains(e.target)) return;
-      document.removeEventListener('pointerdown', first, true);
-      if (!userMuted && audio.muted) { audio.muted = false; showMuted(false, true); }
-      if (audio.paused && inView) play();
-    }, true);
+
+    // ---------- листание ----------
+    var drag = null, busy = false;
+
+    function setStrip(base, dx, animate) {
+      strip.style.transition = animate ? 'transform .3s cubic-bezier(.2,.8,.2,1)' : 'none';
+      strip.style.transform = 'translate3d(calc(' + base + '% + ' + dx + 'px), 0, 0)';
+    }
+    function snap() { setStrip(BASE, 0, true); }
+
+    deck.addEventListener('pointerdown', function (e) {
+      if (busy || tracks.length < 2 || (e.pointerType === 'mouse' && e.button !== 0)) return;
+      if (e.target.closest && e.target.closest('.mp-mute')) return;
+      drag = { id: e.pointerId, x: e.clientX, y: e.clientY, dx: 0, axis: '', vx: 0, lx: e.clientX, lt: performance.now() };
+    });
+    deck.addEventListener('pointermove', function (e) {
+      if (!drag || e.pointerId !== drag.id) return;
+      var dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+      if (!drag.axis) {
+        if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+        drag.axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
+        if (drag.axis === 'y') { drag = null; return; }
+        try { deck.setPointerCapture(e.pointerId); } catch (err) { /* без захвата тоже работает */ }
+      }
+      var now = performance.now();
+      if (now > drag.lt) { drag.vx = (e.clientX - drag.lx) / (now - drag.lt); drag.lx = e.clientX; drag.lt = now; }
+      if ((dx > 0 && cur === 0) || (dx < 0 && cur === tracks.length - 1)) dx = dx / 3;   // у края — резинка
+      drag.dx = dx;
+      setStrip(BASE, dx, false);
+    });
+    function release(e, cancelled) {
+      if (!drag || e.pointerId !== drag.id) return;
+      var d = drag;
+      drag = null;
+      if (d.axis !== 'x') return;
+      var w = deck.clientWidth || 1, dir = 0;
+      if (!cancelled) {
+        if (d.dx < -w * 0.22 || (d.vx < -0.45 && d.dx < -16)) dir = 1;
+        else if (d.dx > w * 0.22 || (d.vx > 0.45 && d.dx > 16)) dir = -1;
+      }
+      if (dir && cur + dir >= 0 && cur + dir < tracks.length) go(dir);
+      else snap();
+    }
+    deck.addEventListener('pointerup', function (e) { release(e, false); });
+    deck.addEventListener('pointercancel', function (e) { release(e, true); });
+
+    function go(dir) {
+      var to = cur + dir;
+      if (busy || to < 0 || to >= tracks.length) { snap(); return; }
+      busy = true;
+      setStrip(BASE - dir * 33.3333, 0, true);
+      var done = false;
+      function finish() {
+        if (done) return;
+        done = true;
+        strip.removeEventListener('transitionend', finish);
+        var c = cards();
+        if (dir > 0) strip.appendChild(c[0]); else strip.insertBefore(c[2], c[0]);
+        cur = to;
+        render();
+        setStrip(BASE, 0, false);
+        busy = false;
+        changed(true);
+      }
+      strip.addEventListener('transitionend', finish);
+      setTimeout(finish, 450);
+    }
+
+    function jump(i) {
+      cur = Math.max(0, Math.min(tracks.length - 1, i));
+      render();
+      setStrip(BASE, 0, false);
+      changed();
+    }
+
+    function changed(byUser) {
+      var c = curCard();
+      angle = c._angle || 0;
+      lastPos = -1;
+      lastAdv = -Infinity;
+      if (byUser) haptic();
+      updateListenButton();
+      // перечёркнутая иконка видна на всех трёх карточках одинаково
+      var m = shown;
+      shown = null;
+      for (var i = 0, all = cards(); i < all.length; i++) setIcon(all[i], !!m, false);
+      shown = m;
+      load(cur).then(function (ok) { if (ok) start(); });
+    }
 
     // ---------- как в ленте: ушёл с экрана — пауза, вернулся — дальше ----------
-    var inView = true, autoPaused = false;
-    function suspend() { if (!audio.paused) { autoPaused = true; audio.pause(); } }
+    function suspend() { if (!isPaused()) { autoPaused = true; pauseSound(); } }
     function resume() {
-      if (autoPaused && inView && !document.hidden) { autoPaused = false; play().catch(function () {}); }
+      if (autoPaused && inView && !document.hidden) { autoPaused = false; start(); }
     }
     if ('IntersectionObserver' in window) {
       new IntersectionObserver(function (entries) {
         inView = entries[0].intersectionRatio >= 0.5;
         if (inView) resume(); else suspend();
-      }, { threshold: [0, 0.5, 1] }).observe(root);
+      }, { threshold: [0, 0.5, 1] }).observe(deck);
     }
     document.addEventListener('visibilitychange', function () {
       if (document.hidden) suspend(); else resume();
     });
 
-    // ---------- запуск ----------
-    var src = q.get('src');
-    if (src) {
-      audio.src = src;
-      autoplay();
-    } else {
-      demoTrack().then(function (url) { audio.src = url; autoplay(); });
+    // ---------- плейлист бота ----------
+    function fetchPlaylist(id) {
+      return fetch('/api/playlist?id=' + encodeURIComponent(id), { cache: 'no-store' })
+        .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); });
+    }
+    function fromApi(t) {
+      t = t || {};
+      return {
+        title: String(t.title || 'Без названия'),
+        artist: String(t.artist || ''),
+        cover: typeof t.cover === 'string' && /^(https:|\/)/.test(t.cover) ? t.cover : null,
+        colors: Array.isArray(t.colors) ? t.colors : null,
+        preview: typeof t.preview === 'string' && /^https:/.test(t.preview) ? t.preview : null,
+        link: typeof t.link === 'string' && /^https:/.test(t.link) ? t.link : null,
+        own: !!t.own,
+      };
+    }
+    function refreshPreviews() {
+      return fetchPlaylist(plId).then(function (pl) {
+        (pl.tracks || []).forEach(function (t, i) {
+          var f = fromApi(t);
+          if (tracks[i] && f.preview) tracks[i].preview = f.preview;
+        });
+      }).catch(function () { /* оставляем как было */ });
     }
 
-    // ---------- демо: своя обложка и короткая мелодия, пока нет настоящего трека ----------
-    function demoCover() {
-      var svg =
-        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300">' +
-        '<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">' +
-        '<stop offset="0" stop-color="#2b1a4a"/><stop offset="1" stop-color="#0d2236"/></linearGradient></defs>' +
-        '<rect width="300" height="300" fill="url(#g)"/>' +
-        '<circle cx="196" cy="112" r="54" fill="#f6d9a8"/>' +
-        '<g fill="none" stroke="#f3f5f7" stroke-width="7" stroke-linecap="round">' +
-        '<path d="M40 214h220M70 238h160M104 262h92"/></g></svg>';
+    function setTracks(list, at) {
+      tracks = list;
+      cur = Math.max(0, Math.min(list.length - 1, at || 0));
+      render();
+      setStrip(BASE, 0, false);
+    }
+
+    function boot() {
+      var sp = (tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param) || q.get('tgWebAppStartParam') || '';
+      var m = /^([A-Za-z0-9]{10})(?:_(\d{1,4}))?$/.exec(sp);
+      var id = q.get('pl') || (m && m[1]);
+      var at = Number(q.get('i') || (m && m[2]) || 0) || 0;
+
+      if (id && ID_RE.test(id)) {
+        plId = id;
+        setTracks([{ title: 'Загружаю плейлист…', artist: '' }], 0);
+        refreshIcon(false);
+        fetchPlaylist(id).then(function (pl) {
+          var list = (pl.tracks || []).map(fromApi);
+          if (!list.length) throw new Error('пустой плейлист');
+          setTracks(list, at);
+          changed();
+        }).catch(function () {
+          setTracks([{ title: 'Не удалось открыть плейлист', artist: 'Проверьте интернет и откройте его ещё раз' }], 0);
+          silent = true;
+          refreshIcon(false);
+        });
+        return;
+      }
+
+      // один трек по адресу: ?src=&cover=&title=&artist=
+      if (q.get('src')) {
+        setTracks([{
+          title: q.get('title') || 'Название песни',
+          artist: q.get('artist') || 'Исполнитель',
+          cover: q.get('cover') || demoCover(DEMO[0]),
+          src: q.get('src'),
+        }], 0);
+        refreshIcon(false);
+        changed();
+        return;
+      }
+
+      // демо (?demo=1 или без параметров): свои обложки и короткая мелодия
+      setTracks(DEMO.map(function (d, i) {
+        return { title: d.title, artist: d.artist, cover: demoCover(d), colors: d.colors, demo: i, key: d.key };
+      }), 0);
+      refreshIcon(false);
+      changed();
+    }
+
+    // ---------- демо: обложки и мелодии, пока нет настоящих треков ----------
+    var DEMO = [
+      { title: 'Ночной трамвай', artist: 'Демо-запись', key: 0, colors: ['#2b1a4a', '#0d2236'],
+        art: '<circle cx="196" cy="112" r="54" fill="#f6d9a8"/><g fill="none" stroke="#f3f5f7" stroke-width="7" stroke-linecap="round"><path d="M40 214h220M70 238h160M104 262h92"/></g>' },
+      { title: 'Тёплый ламповый звук', artist: 'Демо-запись', key: -3, colors: ['#0f4c4a', '#06201f'],
+        art: '<path d="M22 150c30-60 50-60 64 0s35 60 64 0 35-60 64 0 35 60 64 0" fill="none" stroke="#e9fff8" stroke-width="10" stroke-linecap="round"/>' },
+      { title: 'Последний поезд на юг', artist: 'Демо-запись', key: 2, colors: ['#e2672b', '#7a1f12'],
+        art: '<g fill="#1b0d08"><circle cx="92" cy="92" r="34"/><circle cx="208" cy="92" r="34"/><circle cx="92" cy="208" r="34"/><circle cx="208" cy="208" r="34"/></g>' },
+      { title: 'Песня, у которой очень длинное название и оно не влезает', artist: 'Демо-запись', key: 5, colors: ['#1d2b53', '#090f22'],
+        art: '<circle cx="150" cy="150" r="80" fill="#f3f5f7"/><circle cx="186" cy="124" r="78" fill="#15203f"/>' }
+    ];
+
+    function demoCover(d) {
+      var svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">' +
+        '<stop offset="0" stop-color="' + d.colors[0] + '"/><stop offset="1" stop-color="' + d.colors[1] + '"/></linearGradient></defs>' +
+        '<rect width="300" height="300" fill="url(#g)"/>' + d.art + '</svg>';
       return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
     }
 
-    function demoTrack() {
+    function demoAudio(t) {
+      if (t.buffer) return Promise.resolve(t);
+      if (t.pending) return t.pending;
+      t.pending = renderTune(t.key || 0).then(function (buf) {
+        t.buffer = buf;
+        t.wav = toWav(buf);
+        try { t.blobUrl = URL.createObjectURL(t.wav); } catch (e) { t.blobUrl = null; }
+        return t;
+      });
+      return t.pending;
+    }
+
+    function renderTune(key) {
       var Ctx = window.OfflineAudioContext || window.webkitOfflineAudioContext;
-      if (!Ctx) return Promise.reject(new Error('no audio'));
-      var sr = 44100, bar = 2, bars = 4, len = bar * bars;
+      if (!Ctx) return Promise.reject(new Error('нет Web Audio'));
+      var sr = 44100, bar = 2, len = bar * 4, k = Math.pow(2, key / 12);
       var ctx = new Ctx(2, sr * len, sr);
       var out = ctx.createDynamicsCompressor();
       out.connect(ctx.destination);
@@ -408,7 +891,7 @@
       master.gain.value = 0.5;
       master.connect(out);
 
-      var chords = [   // Am7, Fmaj7, Cmaj7, G6
+      var chords = [   // Am7, Fmaj7, Cmaj7, G6 — и сдвиг по тону для каждого демо-трека
         { bass: 110.00, notes: [220.00, 261.63, 329.63, 392.00] },
         { bass: 87.31,  notes: [174.61, 220.00, 261.63, 329.63] },
         { bass: 130.81, notes: [164.81, 196.00, 246.94, 261.63] },
@@ -417,7 +900,7 @@
 
       function voice(freq, t, dur, type, peak, attack, cutoff) {
         var o = ctx.createOscillator(), g = ctx.createGain(), f = ctx.createBiquadFilter();
-        o.type = type; o.frequency.value = freq;
+        o.type = type; o.frequency.value = freq * k;
         f.type = 'lowpass'; f.frequency.value = cutoff;
         g.gain.setValueAtTime(0.0001, t);
         g.gain.exponentialRampToValueAtTime(peak, t + attack);
@@ -433,29 +916,26 @@
           voice(n, t, bar - 0.05, 'triangle', 0.07, 0.25, 1400);
           voice(n * 1.003, t, bar - 0.05, 'sawtooth', 0.02, 0.3, 900);
         });
-        [0, 2, 1, 3, 2, 1, 3, 2].forEach(function (k, s) {
-          voice(c.notes[k] * 2, t + s * bar / 8, 0.35, 'triangle', 0.09, 0.005, 3000);
+        [0, 2, 1, 3, 2, 1, 3, 2].forEach(function (j, s) {
+          voice(c.notes[j] * 2, t + s * bar / 8, 0.35, 'triangle', 0.09, 0.005, 3000);
         });
       });
-
-      return ctx.startRendering().then(function (buf) {
-        return URL.createObjectURL(toWav(buf));
-      });
+      return ctx.startRendering();
     }
 
     function toWav(buf) {
-      var ch = buf.numberOfChannels, n = buf.length, sr = buf.sampleRate;
-      var data = new DataView(new ArrayBuffer(44 + n * ch * 2));
+      var ch = buf.numberOfChannels, len = buf.length, sr = buf.sampleRate;
+      var data = new DataView(new ArrayBuffer(44 + len * ch * 2));
       function str(o, s) { for (var i = 0; i < s.length; i++) data.setUint8(o + i, s.charCodeAt(i)); }
-      str(0, 'RIFF'); data.setUint32(4, 36 + n * ch * 2, true); str(8, 'WAVE');
+      str(0, 'RIFF'); data.setUint32(4, 36 + len * ch * 2, true); str(8, 'WAVE');
       str(12, 'fmt '); data.setUint32(16, 16, true); data.setUint16(20, 1, true);
       data.setUint16(22, ch, true); data.setUint32(24, sr, true);
       data.setUint32(28, sr * ch * 2, true); data.setUint16(32, ch * 2, true); data.setUint16(34, 16, true);
-      str(36, 'data'); data.setUint32(40, n * ch * 2, true);
+      str(36, 'data'); data.setUint32(40, len * ch * 2, true);
       var chans = [];
       for (var c = 0; c < ch; c++) chans.push(buf.getChannelData(c));
       var o = 44;
-      for (var i = 0; i < n; i++) {
+      for (var i = 0; i < len; i++) {
         for (c = 0; c < ch; c++) {
           var v = Math.max(-1, Math.min(1, chans[c][i]));
           data.setInt16(o, v < 0 ? v * 0x8000 : v * 0x7fff, true);
@@ -464,6 +944,8 @@
       }
       return new Blob([data], { type: 'audio/wav' });
     }
+
+    boot();
   })();
   </script>
 </body>

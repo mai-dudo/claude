@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Виджет-пластинка: проверка</title>
+<style>
+  /* Стенд для проверки виджета в обычном браузере. Telegram рисует виджет сам и вырезает всё,
+     чего нет в профиле 1, поэтому окончательная проверка — только в Telegram.
+     Запуск: python3 -m http.server 8080 --bind 127.0.0.1 в корне сайта, затем /tg-widget/preview.html */
+  :root { color-scheme: dark; --chat: #0e1621; --text: #e8eef4; --hint: #7d8b99; --panel: #17212b; --line: #2b3a48; }
+  body { margin: 0; min-height: 100vh; background: var(--chat); color: var(--text); font: 14px/1.4 system-ui, sans-serif; }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; padding: 12px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  .bar label { display: inline-flex; gap: 6px; align-items: center; color: var(--hint); }
+  .bar select, .bar input { font: inherit; }
+  .chat { padding: 24px 16px; }
+  .msg { display: inline-block; max-width: 100%; }
+  .bubble { border-radius: 14px; overflow: hidden; background: #182533; }
+  .bubble iframe { display: block; border: 0; width: 100%; height: 106px; background: transparent; }
+  .caption { padding: 6px 12px 8px; background: #182533; border-radius: 0 0 14px 14px; margin-top: -14px; padding-top: 18px; }
+  .caption small { float: right; color: var(--hint); margin-left: 12px; }
+  .log { margin: 0 16px 24px; padding: 10px 12px; max-height: 260px; overflow: auto; background: var(--panel); border-radius: 8px; font: 12px/1.5 ui-monospace, monospace; color: var(--hint); white-space: pre-wrap; }
+</style>
+</head>
+<body>
+  <div class="bar">
+    <label>Ширина пузыря <select id="width"><option>320</option><option selected>390</option><option>430</option></select></label>
+    <label>Тема чата <select id="theme"><option value="dark" selected>тёмная</option><option value="light">светлая</option></select></label>
+    <label>Где виджет <select id="place">
+      <option value="private" selected>личный чат с ботом</option>
+      <option value="group">группа</option>
+      <option value="forward">пересланный</option>
+      <option value="preview">превью в инлайн-режиме</option>
+    </select></label>
+    <label><input type="checkbox" id="mini" checked> мини-приложение для звука</label>
+    <label><input type="checkbox" id="late"> вторая часть обложки после ответа</label>
+    <label><input type="checkbox" id="first" checked> первая обложка в HTML</label>
+  </div>
+  <div class="chat">
+    <div class="msg" id="msg">
+      <div class="bubble"><iframe id="frame" title="виджет"></iframe></div>
+      <div class="caption">Демо-плейлист · <span id="count"></span> треков · листайте ← →<small>12:40</small></div>
+    </div>
+  </div>
+  <div class="log" id="log"></div>
+
+<script>
+'use strict';
+const $ = (id) => document.getElementById(id);
+const log = (...a) => { const el = $('log'); el.textContent = new Date().toLocaleTimeString() + '  ' + a.join(' ') + '\n' + el.textContent; };
+
+// Выдуманные треки: проверяются длинные названия, кириллица и латиница.
+const TRACKS = [
+  ['Ночной трамвай до конечной', 'Северный ветер', '#3b5bdb'], ['Glass Harbour', 'Low Tide Club', '#e8590c'],
+  ['Последний летний день', 'Кассета', '#2f9e44'], ['Paper Satellites', 'Mono Lake', '#ae3ec9'],
+  ['Дождь на крыше гаража', 'Ветер в проводах', '#1098ad'], ['Static Bloom', 'Neon Orchard', '#f08c00'],
+  ['Белые ночи', 'Пятый этаж', '#c92a2a'], ['Velvet Signal', 'Arcade Echo', '#5f3dc4'],
+  ['Радио до утра', 'Сигнал', '#0b7285'], ['Slow Motion Sunday', 'Cardboard Kings', '#d6336c'],
+  ['Метро, кольцевая', 'Станция', '#495057'], ['Halfway to Somewhere', 'The Quiet Rooms', '#74b816'],
+  ['Зима в наушниках', 'Снегопад', '#1864ab'], ['Copper Moon', 'Delta Drive', '#a61e4d'],
+];
+
+// Обложки рисуются на холсте и кодируются в WebP. Половина — «тяжёлые»: им нужны две части.
+const covers = TRACKS.map((t, k) => {
+  const c = document.createElement('canvas'); c.width = c.height = 112;
+  const x = c.getContext('2d');
+  const g = x.createLinearGradient(0, 0, 112, 112); g.addColorStop(0, t[2]); g.addColorStop(1, '#111');
+  x.fillStyle = g; x.fillRect(0, 0, 112, 112);
+  x.fillStyle = '#fff';
+  if (k % 2) {
+    for (let n = 0; n < 40; n++) { x.globalAlpha = (n % 5) / 6; x.fillRect((n * 37) % 112, (n * 53) % 112, 6 + (n % 7) * 3, 3 + (n % 4) * 4); }
+    x.globalAlpha = 1;
+  }
+  x.beginPath(); x.arc(70, 40, 18, 0, 7); x.fill();
+  x.font = 'bold 18px system-ui'; x.fillText(String(k + 1), 10, 100);
+  for (const q of [0.55, 0.4, 0.3, 0.2]) {
+    const b64 = c.toDataURL('image/webp', q).split(',')[1];
+    if (b64.length <= 2030) return b64;
+  }
+  return null;
+});
+
+const PLAY_URL = 'https://t.me/vinyl_demo_bot/player?startapp=Demo123456';
+let template = null;
+
+function scriptJson(d) { return JSON.stringify(d).replace(/</g, '\\u003c'); }
+function rows(from) { return TRACKS.slice(from).map((t) => [t[0], t[1], t[2].slice(1)]); }
+
+// Заглушка TelegramWidget внутри виджета: правила запросов как в Telegram (по касанию или в фоне
+// раз в 5 секунд только в личном чате), а ответы готовит «бот» этой страницы.
+function standIn(place, theme) {
+  return `<style>:root{color-scheme:${theme}}body{font-family:system-ui,sans-serif;font-size:15px;line-height:1.35}*{-webkit-user-select:none;user-select:none}</style><script>(function(){
+    var P=parent.__bot, place=${JSON.stringify(place)}, tap=0, last=0, busy=0, h={};
+    function mark(){tap=1;setTimeout(function(){tap=0})}
+    document.addEventListener('pointerup',mark,true);document.addEventListener('click',mark,true);
+    var allowed=place!=='preview'&&place!=='forward';
+    window.TelegramWidget={profile:1,isProfileAtLeast:function(n){return n<=1},colorScheme:${JSON.stringify(theme)},themeParams:{},isActive:true,
+      isPreview:place==='preview',isForward:place==='forward',chatType:place==='forward'||place==='preview'?null:place,
+      viewer:allowed?{id:1,first_name:'Тест'}:null,chatData:null,publicData:null,wallet:null,
+      contentSafeAreaInset:{top:0,right:0,bottom:0,left:0,cornerLeft:0,cornerRight:0},
+      HapticFeedback:{impactOccurred:function(){P.log('haptic impact');return this},notificationOccurred:function(t){P.log('haptic',t);return this},selectionChanged:function(){P.log('haptic selection');return this}},
+      onEvent:function(t,f){(h[t]=h[t]||[]).push(f)},offEvent:function(){},ready:function(){P.log('ready()')},setResizeAnchor:function(){},watchPublicData:function(){},unwatchPublicData:function(){},
+      openTelegramLink:function(u){if(!tap)throw new TypeError('no tap');tap=0;P.log('openTelegramLink',u);P.opened.push(u)},
+      openLink:function(u){if(!tap)throw new TypeError('no tap');tap=0;P.log('openLink',u)},copyText:function(){},
+      request:function(d){
+        var err=function(c){var e=new Error(c);e.name='WidgetRequestError';e.code=c;return Promise.reject(e)};
+        if(!allowed)return err('NOT_ALLOWED');
+        if(busy)return err('BUSY');
+        var bg=!tap; tap=0;
+        if(bg&&place!=='private')return err('NOT_ALLOWED');
+        if(bg&&Date.now()-last<5000)return err('RATE_LIMITED');
+        if(bg)last=Date.now();
+        busy=1;P.log(bg?'request (фон)':'request (касание)',d);P.requests.push({d:d,bg:bg});
+        return P.answer(d,function(s){window.TelegramWidget.chatData=s;(h.chatDataChanged||[]).forEach(function(f){f.call(window.TelegramWidget)})})
+          .then(function(r){busy=0;P.log('answer',d,r?r.slice(0,24)+'… ('+r.length+')':'null');return{result:r}},function(e){busy=0;throw e});
+      }};
+  })();<\/script>`;
+}
+
+window.__bot = {
+  log, requests: [], opened: [],
+  answer(d, setChatData) {
+    const late = $('late').checked;
+    return new Promise((resolve) => setTimeout(() => {
+      const k = +d.slice(1);
+      if (d[0] === 'p') { log('бот: отправляю трек', k + 1, 'в чат'); return resolve('ok'); }
+      if (d[0] === 'm') return resolve(JSON.stringify(rows(k).slice(0, 8)));
+      const b = covers[k];
+      if (!b) return resolve(null);
+      if (b.length <= 1020) return resolve('1|' + b);
+      const part2 = k + '|' + b.slice(1020);
+      if (late) { resolve('2|' + b.slice(0, 1020)); setTimeout(() => setChatData(part2), 300); }
+      else { setChatData(part2); resolve('2|' + b.slice(0, 1020)); }
+    }, 350));
+  },
+};
+
+// Виджет из шаблона: как в сборщике, но без сжатия. Можно подставить готовый HTML: loadWidget(html).
+function build() {
+  const included = 10;
+  const data = { t: rows(0).slice(0, included), n: TRACKS.length };
+  if ($('mini').checked) data.u = PLAY_URL;
+  if ($('first').checked && covers[0]) data.f = covers[0];
+  return template.split('__DATA__').join(scriptJson(data));
+}
+
+// Каждая загрузка — как новое сообщение: своё хранилище виджета начинается пустым.
+window.loadWidget = function (html) {
+  __bot.requests.length = 0; __bot.opened.length = 0;
+  try { localStorage.clear(); sessionStorage.clear(); } catch (e) {}
+  const f = $('frame'), w = +$('width').value;
+  $('msg').style.width = w + 'px';
+  f.style.colorScheme = $('theme').value;
+  f.srcdoc = standIn($('place').value, $('theme').value) + (html || build());
+  f.onload = () => {
+    const fit = () => { try { f.style.height = f.contentDocument.documentElement.scrollHeight + 'px'; } catch (e) {} };
+    fit(); setTimeout(fit, 100);
+  };
+};
+
+$('count').textContent = TRACKS.length;
+for (const id of ['width', 'theme', 'place', 'mini', 'late', 'first']) $(id).addEventListener('change', () => loadWidget(window.__html));
+fetch('player.html').then((r) => r.text()).then((t) => { template = t; loadWidget(window.__html); })
+  .catch(() => log('Не удалось загрузить player.html: откройте стенд через http-сервер, а не файлом.'));
+</script>
+</body>
+</html>
