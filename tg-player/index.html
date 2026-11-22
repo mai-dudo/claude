@@ -1,0 +1,470 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#101010">
+  <title>Плеер</title>
+  <!-- Telegram Mini App: без него страница работает и в обычном браузере -->
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    /* ---------------------------------------------------------------
+       Плеер снят с записи экрана 884×1920 по пикселям. Все размеры ниже
+       заданы в «пикселях записи» и умножаются на --u. На записи 1 dp ≈ 2.83 px
+       (аватар 36 dp = 102 px), поэтому --u = 1px / 2.83.
+       Крупнее или мельче — меняется только --u.
+       --------------------------------------------------------------- */
+    :root {
+      --u: calc(1px / 2.83);
+      --bg: #101010;          /* фон ленты */
+      --fg: #f3f5f7;          /* название трека, иконка */
+      --fg2: #777777;         /* исполнитель, подпись */
+      --chip: #1e1e1e;        /* круг под кнопкой звука */
+      --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      /* тень плотная у края (2–3 px) и слабый длинный хвост вниз */
+      --shadow: 0 calc(3 * var(--u)) calc(4 * var(--u)) rgba(0, 0, 0, .22),
+                0 calc(4 * var(--u)) calc(18 * var(--u)) rgba(0, 0, 0, .12);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body { margin: 0; background: var(--bg); }
+    body {
+      min-height: 100vh;
+      padding: 20px 16px;
+      font-family: var(--font);
+      -webkit-font-smoothing: antialiased;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    /* ---------- строка плеера ---------- */
+    .mp {
+      display: flex;
+      align-items: center;
+      height: calc(231 * var(--u));
+    }
+
+    /* обложка 231×231 со скруглением 16, пластинка Ø204 выглядывает справа */
+    .mp-art {
+      position: relative;
+      flex: none;
+      width: calc(316.6 * var(--u));     /* до правого края пластинки */
+      height: calc(231 * var(--u));
+    }
+    .mp-cover {
+      position: absolute;
+      left: 0; top: 0;
+      width: calc(231 * var(--u));
+      height: calc(231 * var(--u));
+      border-radius: calc(16 * var(--u));
+      object-fit: cover;
+      background: var(--chip);
+      box-shadow: var(--shadow);
+      z-index: 2;
+      display: block;
+    }
+    /* тень пластинки не должна крутиться, поэтому она на обёртке */
+    .mp-vinyl {
+      position: absolute;
+      left: calc(112.6 * var(--u));      /* центр пластинки в 214.6 от левого края обложки */
+      top: calc(13.5 * var(--u));
+      width: calc(204 * var(--u));
+      height: calc(204 * var(--u));
+      border-radius: 50%;
+      box-shadow: var(--shadow);
+      z-index: 1;
+    }
+    /* крутится всё: винил, блики и яблоко с обложкой */
+    .mp-disc {
+      position: absolute;
+      inset: 0;
+      border-radius: 50%;
+      overflow: hidden;
+      will-change: transform;
+      /* винил светлее у яблока и темнеет к краю: #2c2c2c → #171717 */
+      background: radial-gradient(circle closest-side,
+        #2c2c2c 38%, #2a2a2a 41%, #272727 44%, #232323 49%, #222222 56%,
+        #212121 59%, #1f1f1f 64% 68%, #1e1e1e 71%, #1c1c1c 72.5% 76.5%,
+        #1a1a1a 77.5% 80%, #191919 82.5% 85.5%, #181818 86.5% 91%, #171717 94%);
+    }
+    .mp-grooves { position: absolute; inset: 0; width: 100%; height: 100%; }
+    /* два блика друг напротив друга, ширина ~36°, сдвинуты на 55° от оси обложки */
+    .mp-sheen {
+      position: absolute;
+      inset: 0;
+      border-radius: 50%;
+      background: repeating-conic-gradient(from -35deg,
+        rgba(255,255,255,0) 0deg 20deg,
+        rgba(255,255,255,.0013) 35deg, rgba(255,255,255,.005) 48deg,
+        rgba(255,255,255,.010) 56deg, rgba(255,255,255,.016) 62deg,
+        rgba(255,255,255,.021) 66deg, rgba(255,255,255,.029) 70deg,
+        rgba(255,255,255,.035) 74deg, rgba(255,255,255,.044) 78deg,
+        rgba(255,255,255,.053) 82deg, rgba(255,255,255,.060) 86deg,
+        rgba(255,255,255,.065) 90deg,
+        rgba(255,255,255,.060) 94deg, rgba(255,255,255,.053) 98deg,
+        rgba(255,255,255,.044) 102deg, rgba(255,255,255,.035) 106deg,
+        rgba(255,255,255,.029) 110deg, rgba(255,255,255,.021) 114deg,
+        rgba(255,255,255,.016) 118deg, rgba(255,255,255,.010) 124deg,
+        rgba(255,255,255,.005) 132deg, rgba(255,255,255,.0013) 145deg,
+        rgba(255,255,255,0) 160deg 180deg);
+    }
+    /* яблоко Ø78 — та же обложка, уменьшенная целиком */
+    .mp-label {
+      position: absolute;
+      left: 50%; top: 50%;
+      width: calc(78 * var(--u));
+      height: calc(78 * var(--u));
+      margin: calc(-39 * var(--u)) 0 0 calc(-39 * var(--u));
+      border-radius: 50%;
+      object-fit: cover;
+      display: block;
+    }
+
+    /* название и исполнитель: одна строка, без многоточия — просто обрезаются */
+    .mp-meta {
+      flex: 1;
+      min-width: 0;
+      margin: 0 calc(10 * var(--u)) 0 calc(38.4 * var(--u));
+      font-size: calc(38.2 * var(--u));  /* 13.5 px */
+      line-height: calc(50 * var(--u));
+    }
+    .mp-title, .mp-artist { white-space: nowrap; overflow: hidden; }
+    .mp-title { color: var(--fg); font-weight: 600; }
+    .mp-artist { color: var(--fg2); font-weight: 400; }
+
+    /* кнопка звука Ø92, иконка с волнами / перечёркнутая */
+    .mp-mute {
+      position: relative;
+      flex: none;
+      width: calc(92 * var(--u));
+      height: calc(92 * var(--u));
+      padding: 0;
+      border: 0;
+      border-radius: 50%;
+      background: var(--chip);
+      color: var(--fg);
+      cursor: pointer;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .mp-mute svg {
+      position: absolute;
+      left: 50%; top: 50%;
+      width: calc(40 * var(--u));
+      height: calc(40 * var(--u));
+      margin: calc(-20 * var(--u)) 0 0 calc(-20 * var(--u));
+      overflow: visible;
+    }
+    .mp-mute svg[hidden] { display: none; }
+
+    /* подпись под плеером */
+    .mp-cap {
+      display: flex;
+      align-items: center;
+      margin-top: calc(23.5 * var(--u));
+      height: calc(45 * var(--u));
+      color: var(--fg2);
+      font-size: calc(34 * var(--u));    /* 12 px */
+      white-space: nowrap;
+    }
+    .mp-cap svg {
+      flex: none;
+      width: calc(33 * var(--u));
+      height: calc(33 * var(--u));
+      margin: 0 calc(12 * var(--u)) 0 calc(3 * var(--u));
+    }
+    .mp-try { font-weight: 600; }
+  </style>
+</head>
+<body>
+
+  <div class="mp" id="player">
+    <div class="mp-art">
+      <div class="mp-vinyl" aria-hidden="true">
+        <div class="mp-disc">
+          <!-- дорожки и светлый ободок; радиусы с записи (край пластинки — 102) -->
+          <svg class="mp-grooves" viewBox="-102 -102 204 204" fill="none" stroke="#fff">
+            <circle r="58.5" stroke-opacity=".06" stroke-width="1.2"/>
+            <circle r="70.5" stroke-opacity=".08" stroke-width="1.2"/>
+            <circle r="82.8" stroke-opacity=".045" stroke-width="1.8"/>
+            <circle r="98.4" stroke-opacity=".15" stroke-width="1.3"/>
+          </svg>
+          <div class="mp-sheen"></div>
+          <img class="mp-label" alt="">
+        </div>
+      </div>
+      <img class="mp-cover" alt="">
+    </div>
+
+    <div class="mp-meta">
+      <div class="mp-title"></div>
+      <div class="mp-artist"></div>
+    </div>
+
+    <button class="mp-mute" type="button" aria-label="Выключить звук">
+      <!-- звук включён -->
+      <svg class="ico-on" viewBox="-20 -20.6 40 40" aria-hidden="true">
+        <path fill="currentColor" d="M-12.6-9H-6.8v-1.92L-3.36-14.36A3.2 3.2 0 0 1 2.1-12.1V12.1A3.2 3.2 0 0 1-3.36 14.36L-6.8 10.92V9H-12.6A3 3 0 0 1-15.6 6V-6A3 3 0 0 1-12.6-9Z"/>
+        <g fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round">
+          <path d="M7.9-7.6A13.6 13.6 0 0 1 7.9 7.6"/>
+          <path d="M12.9-10.9A19.6 19.6 0 0 1 12.9 10.9"/>
+        </g>
+      </svg>
+      <!-- звук выключен: то же, перечёркнутое, с прорезью вокруг черты -->
+      <svg class="ico-off" viewBox="-20 -20.6 40 40" aria-hidden="true" hidden>
+        <mask id="mp-cut" maskUnits="userSpaceOnUse" x="-20" y="-20.6" width="40" height="40">
+          <rect x="-20" y="-20.6" width="40" height="40" fill="#fff"/>
+          <path d="M-12.4-14.6L16.4 14.2" stroke="#000" stroke-width="7.5" stroke-linecap="round"/>
+        </mask>
+        <g mask="url(#mp-cut)">
+          <path fill="currentColor" d="M-12.6-9H-6.8v-1.92L-3.36-14.36A3.2 3.2 0 0 1 2.1-12.1V12.1A3.2 3.2 0 0 1-3.36 14.36L-6.8 10.92V9H-12.6A3 3 0 0 1-15.6 6V-6A3 3 0 0 1-12.6-9Z"/>
+          <g fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round">
+            <path d="M7.9-7.6A13.6 13.6 0 0 1 7.9 7.6"/>
+            <path d="M12.9-10.9A19.6 19.6 0 0 1 12.9 10.9"/>
+          </g>
+        </g>
+        <path d="M-12.4-14.6L16.4 14.2" stroke="currentColor" stroke-width="2.9" stroke-linecap="round"/>
+      </svg>
+    </button>
+  </div>
+
+  <div class="mp-cap" id="caption">
+    <svg viewBox="0 0 33 33" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M9.5 26.5V4.2L31 1v23.5M9.5 10.8L31 7.6"/>
+      <circle cx="5.2" cy="26.5" r="4.3"/>
+      <circle cx="26.7" cy="24.5" r="4.3"/>
+    </svg>
+    <span>Музыка</span>&nbsp;·&nbsp;<span class="mp-try">Попробовать</span>
+  </div>
+
+  <audio id="audio" preload="auto" loop playsinline></audio>
+
+  <script>
+  (function () {
+    'use strict';
+
+    var DEG_PER_SEC = 120;   // один оборот за 3 с, по часовой
+    var STALL_MS = 400;      // время трека не идёт дольше — пластинка стоит
+
+    var q = new URLSearchParams(location.search);
+    var root = document.getElementById('player');
+    var audio = document.getElementById('audio');
+    var disc = root.querySelector('.mp-disc');
+    var btn = root.querySelector('.mp-mute');
+    var icoOn = btn.querySelector('.ico-on');
+    var icoOff = btn.querySelector('.ico-off');
+
+    // ---------- Telegram ----------
+    var tg = window.Telegram && window.Telegram.WebApp;
+    if (tg && tg.initData !== undefined) {
+      try {
+        tg.ready();
+        tg.expand();
+        if (tg.setHeaderColor) tg.setHeaderColor('#101010');
+        if (tg.setBackgroundColor) tg.setBackgroundColor('#101010');
+        if (tg.setBottomBarColor) tg.setBottomBarColor('#101010');
+      } catch (e) { /* старый клиент Telegram */ }
+    }
+
+    // ---------- данные трека: ?src=&cover=&title=&artist=&caption=0 ----------
+    var cover = q.get('cover') || demoCover();
+    root.querySelector('.mp-cover').src = cover;
+    root.querySelector('.mp-label').src = cover;
+    root.querySelector('.mp-title').textContent = q.get('title') || 'Название песни, которое не влезает';
+    root.querySelector('.mp-artist').textContent = q.get('artist') || 'Исполнитель';
+    if (q.get('caption') === '0') document.getElementById('caption').hidden = true;
+
+    // ---------- вращение: идёт только пока реально идёт время трека ----------
+    var angle = 0, lastNow = 0, lastCt = -1, lastAdv = -Infinity, raf = 0;
+
+    function tick(now) {
+      raf = 0;
+      if (audio.paused || audio.ended) return;
+      var ct = audio.currentTime;
+      if (ct !== lastCt) { lastCt = ct; lastAdv = now; }
+      var dt = lastNow ? Math.min(now - lastNow, 100) / 1000 : 0;
+      lastNow = now;
+      if (now - lastAdv < STALL_MS && audio.readyState >= 3) {
+        angle = (angle + dt * DEG_PER_SEC * (audio.playbackRate || 1)) % 360;
+        disc.style.transform = 'rotate(' + angle.toFixed(2) + 'deg)';
+      }
+      raf = requestAnimationFrame(tick);
+    }
+    function startSpin() {
+      if (raf) return;
+      lastNow = 0;
+      raf = requestAnimationFrame(tick);
+    }
+    audio.addEventListener('play', startSpin);
+    audio.addEventListener('playing', startSpin);
+
+    // ---------- кнопка звука ----------
+    var userMuted = false;     // выключил сам — не включаем звук за него
+    var mutedShown = false;
+
+    function showMuted(muted, animate) {
+      if (muted === mutedShown) return;
+      mutedShown = muted;
+      btn.setAttribute('aria-label', muted ? 'Включить звук' : 'Выключить звук');
+      var inc = muted ? icoOff : icoOn;
+      var out = muted ? icoOn : icoOff;
+      // у <svg> нет свойства hidden, поэтому только через атрибут
+      if (!animate || !inc.animate) { out.setAttribute('hidden', ''); inc.removeAttribute('hidden'); return; }
+      // как на записи: старая иконка сжимается до 0.62 и гаснет за 75 мс,
+      // новая проявляется на 0.62 и за 240 мс вырастает до полного размера
+      inc.removeAttribute('hidden');
+      out.animate(
+        [{ transform: 'scale(1)', opacity: 1 }, { transform: 'scale(.62)', opacity: 0 }],
+        { duration: 75, easing: 'ease-in' }
+      ).onfinish = function () { if (mutedShown === muted) out.setAttribute('hidden', ''); };
+      inc.animate(
+        [
+          { transform: 'scale(.62)', opacity: 0 },
+          { transform: 'scale(.62)', opacity: 1, offset: 0.24, easing: 'cubic-bezier(.2,.7,.3,1)' },
+          { transform: 'scale(1)', opacity: 1 }
+        ],
+        { duration: 315 }
+      );
+    }
+
+    btn.addEventListener('click', function () {
+      if (audio.paused) {
+        userMuted = false;
+        audio.muted = false;
+        play();
+      } else {
+        audio.muted = !audio.muted;
+        userMuted = audio.muted;
+      }
+      showMuted(audio.muted, true);
+    });
+
+    // ---------- автозапуск со звуком; если браузер не даёт — без звука ----------
+    function play() {
+      var p = audio.play();
+      return p && p.catch ? p : Promise.resolve();
+    }
+    function autoplay() {
+      audio.muted = false;
+      play().catch(function (err) {
+        if (err && err.name !== 'NotAllowedError') return;
+        audio.muted = true;
+        showMuted(true, false);
+        play().catch(function () { /* ждём первого касания */ });
+      });
+    }
+    // первое касание где угодно: звук включается, если его выключил не сам человек
+    document.addEventListener('pointerdown', function first(e) {
+      if (btn.contains(e.target)) return;
+      document.removeEventListener('pointerdown', first, true);
+      if (!userMuted && audio.muted) { audio.muted = false; showMuted(false, true); }
+      if (audio.paused && inView) play();
+    }, true);
+
+    // ---------- как в ленте: ушёл с экрана — пауза, вернулся — дальше ----------
+    var inView = true, autoPaused = false;
+    function suspend() { if (!audio.paused) { autoPaused = true; audio.pause(); } }
+    function resume() {
+      if (autoPaused && inView && !document.hidden) { autoPaused = false; play().catch(function () {}); }
+    }
+    if ('IntersectionObserver' in window) {
+      new IntersectionObserver(function (entries) {
+        inView = entries[0].intersectionRatio >= 0.5;
+        if (inView) resume(); else suspend();
+      }, { threshold: [0, 0.5, 1] }).observe(root);
+    }
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden) suspend(); else resume();
+    });
+
+    // ---------- запуск ----------
+    var src = q.get('src');
+    if (src) {
+      audio.src = src;
+      autoplay();
+    } else {
+      demoTrack().then(function (url) { audio.src = url; autoplay(); });
+    }
+
+    // ---------- демо: своя обложка и короткая мелодия, пока нет настоящего трека ----------
+    function demoCover() {
+      var svg =
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300">' +
+        '<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">' +
+        '<stop offset="0" stop-color="#2b1a4a"/><stop offset="1" stop-color="#0d2236"/></linearGradient></defs>' +
+        '<rect width="300" height="300" fill="url(#g)"/>' +
+        '<circle cx="196" cy="112" r="54" fill="#f6d9a8"/>' +
+        '<g fill="none" stroke="#f3f5f7" stroke-width="7" stroke-linecap="round">' +
+        '<path d="M40 214h220M70 238h160M104 262h92"/></g></svg>';
+      return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+    }
+
+    function demoTrack() {
+      var Ctx = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+      if (!Ctx) return Promise.reject(new Error('no audio'));
+      var sr = 44100, bar = 2, bars = 4, len = bar * bars;
+      var ctx = new Ctx(2, sr * len, sr);
+      var out = ctx.createDynamicsCompressor();
+      out.connect(ctx.destination);
+      var master = ctx.createGain();
+      master.gain.value = 0.5;
+      master.connect(out);
+
+      var chords = [   // Am7, Fmaj7, Cmaj7, G6
+        { bass: 110.00, notes: [220.00, 261.63, 329.63, 392.00] },
+        { bass: 87.31,  notes: [174.61, 220.00, 261.63, 329.63] },
+        { bass: 130.81, notes: [164.81, 196.00, 246.94, 261.63] },
+        { bass: 98.00,  notes: [196.00, 246.94, 293.66, 329.63] }
+      ];
+
+      function voice(freq, t, dur, type, peak, attack, cutoff) {
+        var o = ctx.createOscillator(), g = ctx.createGain(), f = ctx.createBiquadFilter();
+        o.type = type; o.frequency.value = freq;
+        f.type = 'lowpass'; f.frequency.value = cutoff;
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(peak, t + attack);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+        o.connect(f); f.connect(g); g.connect(master);
+        o.start(t); o.stop(t + dur + 0.05);
+      }
+
+      chords.forEach(function (c, i) {
+        var t = i * bar;
+        voice(c.bass, t, bar - 0.05, 'sine', 0.5, 0.02, 400);
+        c.notes.forEach(function (n) {
+          voice(n, t, bar - 0.05, 'triangle', 0.07, 0.25, 1400);
+          voice(n * 1.003, t, bar - 0.05, 'sawtooth', 0.02, 0.3, 900);
+        });
+        [0, 2, 1, 3, 2, 1, 3, 2].forEach(function (k, s) {
+          voice(c.notes[k] * 2, t + s * bar / 8, 0.35, 'triangle', 0.09, 0.005, 3000);
+        });
+      });
+
+      return ctx.startRendering().then(function (buf) {
+        return URL.createObjectURL(toWav(buf));
+      });
+    }
+
+    function toWav(buf) {
+      var ch = buf.numberOfChannels, n = buf.length, sr = buf.sampleRate;
+      var data = new DataView(new ArrayBuffer(44 + n * ch * 2));
+      function str(o, s) { for (var i = 0; i < s.length; i++) data.setUint8(o + i, s.charCodeAt(i)); }
+      str(0, 'RIFF'); data.setUint32(4, 36 + n * ch * 2, true); str(8, 'WAVE');
+      str(12, 'fmt '); data.setUint32(16, 16, true); data.setUint16(20, 1, true);
+      data.setUint16(22, ch, true); data.setUint32(24, sr, true);
+      data.setUint32(28, sr * ch * 2, true); data.setUint16(32, ch * 2, true); data.setUint16(34, 16, true);
+      str(36, 'data'); data.setUint32(40, n * ch * 2, true);
+      var chans = [];
+      for (var c = 0; c < ch; c++) chans.push(buf.getChannelData(c));
+      var o = 44;
+      for (var i = 0; i < n; i++) {
+        for (c = 0; c < ch; c++) {
+          var v = Math.max(-1, Math.min(1, chans[c][i]));
+          data.setInt16(o, v < 0 ? v * 0x8000 : v * 0x7fff, true);
+          o += 2;
+        }
+      }
+      return new Blob([data], { type: 'audio/wav' });
+    }
+  })();
+  </script>
+</body>
+</html>
