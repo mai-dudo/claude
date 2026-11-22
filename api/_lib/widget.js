@@ -159,12 +159,8 @@ export function buildWidgetHtml(pl, opts = {}) {
     return ok;
   };
 
-  let result = cover ? best(true) : null;
-  // обложку жертвуем, если из-за неё влезает меньше пяти треков
-  if (!result || result.included < Math.min(5, total)) {
-    const plain = best(false);
-    if (plain && (!result || plain.included > result.included)) result = plain;
-  }
+  // сначала меньше треков (остальные виджет догрузит запросом m<k>), и только потом без обложки
+  const result = (cover && best(true)) || best(false);
   if (!result) throw new Error('Шаблон виджета не влезает в лимит Telegram');
   return result;
 }
