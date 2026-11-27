@@ -1326,34 +1326,6 @@ const headlight = new THREE.SpotLight(0xfff0d2, 0, 150, 0.52, 0.9, 1.25);
 headlight.position.set(0, 0.97, 0.75);
 headlight.target.position.set(0, -0.5, 30);
 bike.root.add(headlight, headlight.target);
-// луч фары в воздухе: еле заметный конус, в дождь виден сильнее
-const BEAM_LEN = 34;
-const beamGeo = new THREE.CylinderGeometry(7.5, 0.16, BEAM_LEN, 28, 1, true).rotateX(Math.PI / 2).translate(0, 0, BEAM_LEN / 2).rotateX(0.03);
-const beamMat = new THREE.ShaderMaterial({
-  uniforms: { uI: { value: 0 }, uCol: { value: new THREE.Color('#fff2dc') } },
-  vertexShader: /* glsl */`
-    varying float vT; varying vec3 vN; varying vec3 vV;
-    void main() {
-      vT = position.z / ${BEAM_LEN.toFixed(1)};
-      vec4 mv = modelViewMatrix * vec4(position, 1.0);
-      vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz);
-      gl_Position = projectionMatrix * mv;
-    }`,
-  fragmentShader: /* glsl */`
-    uniform float uI; uniform vec3 uCol; varying float vT; varying vec3 vN; varying vec3 vV;
-    void main() {
-      float f = abs(dot(normalize(vN), normalize(vV)));
-      float t = clamp(vT, 0.0, 1.0);
-      float a = uI * pow(f, 0.6) * pow(1.0 - t, 2.0) * smoothstep(0.0, 0.05, t);
-      gl_FragColor = vec4(uCol * a, 1.0);
-    }`,
-  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
-});
-const beam = new THREE.Mesh(beamGeo, beamMat);
-beam.position.set(0, 0.97, 0.8);
-beam.visible = false;
-beam.renderOrder = 3;
-bike.root.add(beam);
 const blobShadow = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 2.8), new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, opacity: 0.45, depthWrite: false }));
 blobShadow.rotation.x = -Math.PI / 2;
 blobShadow.position.y = 0.03;
@@ -2271,8 +2243,6 @@ function updatePalette(dt) {
   const lamp = smooth(clamp((nightGlow - 0.25) / 0.5, 0, 1));
   headlight.intensity = 340 * lamp + w * 50;
   U.headI.value = 2.3 * lamp * (1 + w * 0.15);
-  beamMat.uniforms.uI.value = Q.post ? lamp * (0.05 + w * 0.12) : 0;
-  beam.visible = beamMat.uniforms.uI.value > 0.002;
   reflMat.emissiveIntensity = 0.3 + nightGlow * 3.5;
   signMat.emissiveIntensity = nightGlow * 0.45;
   MO.coneBand.emissiveIntensity = nightGlow * 0.8;
@@ -2564,4 +2534,4 @@ function jumpTo(s) {
   placeFlock(flocks[0], s + 300);
   placeFlock(flocks[1], s + 520);
 }
-window.skyRoad = { U, beam, headlight, G, rider, lens, settings, Q, weather, look, pal, renderer, chunks, stats, obstacles, pickups, LANES, input, tick, jumpTo, startRun, gameOver, platform, camera, bike, renderFrame, updateSunView, sideMode, path };
+window.skyRoad = { U, headlight, G, rider, lens, settings, Q, weather, look, pal, renderer, chunks, stats, obstacles, pickups, LANES, input, tick, jumpTo, startRun, gameOver, platform, camera, bike, renderFrame, updateSunView, sideMode, path };
