@@ -16,6 +16,8 @@
 <link rel="modulepreload" href="three.module.min.js">
 <link rel="modulepreload" href="util.js">
 <link rel="modulepreload" href="models.js">
+<link rel="modulepreload" href="texgen.js">
+<link rel="modulepreload" href="shaders.js">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600&family=Unbounded:wght@500;700;800&display=swap">
@@ -148,6 +150,9 @@
   .seg__opts { display: flex; padding: 3px; gap: 3px; border-radius: 999px; background: rgba(255, 255, 255, .1); border: 1px solid rgba(255, 255, 255, .12); }
   .seg button { flex: 1; min-width: 0; padding: 7px 6px; border: 0; border-radius: 999px; background: none; cursor: pointer; font-size: 13.5px; font-weight: 500; color: var(--ink-soft); white-space: nowrap; }
   .seg button[aria-pressed="true"] { background: var(--ink); color: #241c3e; }
+  .seg--paint .seg__opts { background: none; border: 0; padding: 0; gap: 8px; justify-content: flex-start; }
+  .seg--paint button, .seg--paint button[aria-pressed="true"] { flex: 0 0 auto; width: 42px; height: 26px; padding: 0; background: var(--sw); border: 2px solid rgba(255, 255, 255, .3); box-shadow: inset 0 -6px 10px rgba(0, 0, 0, .28); }
+  .seg--paint button[aria-pressed="true"] { border-color: var(--ink); box-shadow: 0 0 0 2px rgba(255, 255, 255, .3), inset 0 -6px 10px rgba(0, 0, 0, .28); }
   .chips { display: flex; flex-wrap: wrap; gap: 8px; }
   .chip { padding: 8px 14px; border-radius: 999px; border: 1px solid var(--edge); background: rgba(255, 255, 255, .08); cursor: pointer; font-size: 13.5px; font-weight: 500; }
   .chip[aria-pressed="false"] { color: var(--ink-soft); }
@@ -173,10 +178,13 @@
     .brand__title { font-size: clamp(30px, 6vw, 52px); }
     .brand__lede, .lens-hint { display: none; }
     .menu-foot { align-self: end; }
-    .panel { padding: 14px; gap: 10px; border-radius: 20px; }
-    .btn { padding: 12px 20px; font-size: 17px; }
-    .seg button { padding: 5px 6px; }
-    .hint { font-size: 13px; }
+    .panel { padding: 12px 14px; gap: 8px; border-radius: 20px; max-height: calc(100vh - var(--top) - var(--bottom) - 16px); overflow-y: auto; touch-action: pan-y; }
+    .btn { padding: 11px 20px; font-size: 17px; }
+    .settings { gap: 7px; }
+    .seg button { padding: 4px 6px; }
+    .seg--paint button, .seg--paint button[aria-pressed="true"] { height: 22px; }
+    .chip { padding: 6px 12px; }
+    .hint { display: none; }
   }
   @media (max-width: 520px) and (orientation: portrait) {
     .menu-foot { display: block; }
@@ -237,6 +245,7 @@
         <div class="seg" data-setting="lens"><span class="seg__label">Линза</span><div class="seg__opts"><button type="button" data-value="off">Нет</button><button type="button" data-value="soft">Мягкая</button><button type="button" data-value="full">Полная</button></div></div>
         <div class="seg" data-setting="control" data-touch-only><span class="seg__label">Руль</span><div class="seg__opts"><button type="button" data-value="touch">Касание</button><button type="button" data-value="tilt">Наклон</button></div></div>
         <div class="seg" data-setting="quality"><span class="seg__label">Графика</span><div class="seg__opts"><button type="button" data-value="auto">Авто</button><button type="button" data-value="low">Проще</button><button type="button" data-value="high">Чётче</button></div></div>
+        <div class="seg seg--paint" data-setting="livery"><span class="seg__label">Байк</span><div class="seg__opts"><button type="button" data-value="teal" aria-label="Бирюзовый мотоцикл" style="--sw:#0d7a84"></button><button type="button" data-value="red" aria-label="Красный мотоцикл" style="--sw:#c3141b"></button><button type="button" data-value="black" aria-label="Чёрный мотоцикл" style="--sw:#141519"></button><button type="button" data-value="white" aria-label="Белый мотоцикл" style="--sw:#ebeae6"></button></div></div>
         <div class="chips">
           <button class="chip" type="button" data-toggle="sound">Звук</button>
           <button class="chip" type="button" id="fsBtn" hidden>Во весь экран</button>

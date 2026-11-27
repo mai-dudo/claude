@@ -172,3 +172,26 @@ export function setBetween(mesh, a, b) {
   mesh.position.addVectors(a, b).multiplyScalar(0.5);
   mesh.quaternion.setFromUnitVectors(_Y, _p.subVectors(b, a).normalize());
 }
+
+/** Склеивает совпадающие вершины и пересчитывает гладкие нормали */
+export function mergeVerts(geo, tol = 1e-4) {
+  const pos = geo.attributes.position, uv = geo.attributes.uv;
+  const map = new Map(), old = geo.index ? geo.index.array : null;
+  const n = pos.count, remap = new Uint32Array(n), P = [], UVs = [];
+  for (let i = 0; i < n; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    const key = `${Math.round(x / tol)},${Math.round(y / tol)},${Math.round(z / tol)}`;
+    let j = map.get(key);
+    if (j === undefined) { j = P.length / 3; map.set(key, j); P.push(x, y, z); if (uv) UVs.push(uv.getX(i), uv.getY(i)); }
+    remap[i] = j;
+  }
+  const count = old ? old.length : n, index = new Array(count);
+  for (let k = 0; k < count; k++) index[k] = remap[old ? old[k] : k];
+  geo.dispose();
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+  if (uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(UVs, 2));
+  g.setIndex(index);
+  g.computeVertexNormals();
+  return g;
+}
