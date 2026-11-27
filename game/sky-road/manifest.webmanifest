@@ -1,0 +1,16 @@
+{
+  "name": "Небесная трасса",
+  "short_name": "Трасса",
+  "description": "Бесконечная поездка на мотоцикле по горному перевалу над облаками.",
+  "lang": "ru",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "any",
+  "background_color": "#2b4791",
+  "theme_color": "#2b4791",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

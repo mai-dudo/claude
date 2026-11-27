@@ -115,12 +115,13 @@
       </ul>
     </section>
 
-    <!-- Игры: только на ПК, на узком экране раздел убирает js/app.js -->
-    <section class="cat" id="games" data-desktop-only data-icon="assets/icons/aero/game-pad.png">
+    <!-- Игры: «Небесная трасса» работает везде, HexGL и Astray только на ПК (на узком экране их убирает js/app.js) -->
+    <section class="cat" id="games" data-icon="assets/icons/aero/game-pad.png">
       <h2 class="cat__name">Игры</h2>
       <ul class="cat__list">
-        <li class="it" data-kind="game"><a class="it__row" href="game/hexgl/index.html"><span class="it__ico"><img src="assets/icons/aero/hexgl.png" alt=""></span><span class="it__txt"><span class="it__title">HexGL</span><span class="it__sub">Гонка на WebGL · управление стрелками</span></span></a></li>
-        <li class="it" data-kind="game"><a class="it__row" href="game/astray/index.html"><span class="it__ico"><img src="assets/icons/aero/astray.png" alt=""></span><span class="it__txt"><span class="it__title">Astray</span><span class="it__sub">Лабиринт на WebGL · управление стрелками</span></span></a></li>
+        <li class="it" data-kind="game"><a class="it__row" href="game/sky-road/index.html"><span class="it__ico"><img src="assets/icons/aero/sky-road.png" alt=""></span><span class="it__txt"><span class="it__title">Небесная трасса</span><span class="it__sub">3D-поездка на мотоцикле над облаками · телефон, планшет и ПК</span></span></a></li>
+        <li class="it" data-kind="game" data-desktop-only><a class="it__row" href="game/hexgl/index.html"><span class="it__ico"><img src="assets/icons/aero/hexgl.png" alt=""></span><span class="it__txt"><span class="it__title">HexGL</span><span class="it__sub">Гонка на WebGL · управление стрелками</span></span></a></li>
+        <li class="it" data-kind="game" data-desktop-only><a class="it__row" href="game/astray/index.html"><span class="it__ico"><img src="assets/icons/aero/astray.png" alt=""></span><span class="it__txt"><span class="it__title">Astray</span><span class="it__sub">Лабиринт на WebGL · управление стрелками</span></span></a></li>
       </ul>
     </section>
 
@@ -181,7 +182,7 @@
 
   <!-- игра открывается поверх сайта; крестик справа сверху закрывает -->
   <div class="game" id="game" hidden>
-    <iframe class="game__frame" id="gameFrame" title="Игра" allow="fullscreen; autoplay; gamepad"></iframe>
+    <iframe class="game__frame" id="gameFrame" title="Игра" allow="fullscreen; autoplay; gamepad; accelerometer; gyroscope; screen-wake-lock"></iframe>
     <button class="game__close" id="gameClose" type="button" aria-label="Закрыть игру">✕</button>
   </div>
 

@@ -42,6 +42,12 @@ Sony Interactive Entertainment; это фанатская страница, с S
 | --- | --- | --- | --- |
 | `game/hexgl/` — гонка HexGL. Убраны счётчик Google Analytics, appcache и исходники CoffeeScript | Thibaut Despoulain (BKcore) | MIT (`game/hexgl/LICENSE`) | https://github.com/BKcore/HexGL |
 | `game/astray/` — лабиринт Astray на Three.js и Box2D | Rye Terrell (wwwtyro) | Unlicense (`game/astray/License.md`) | https://github.com/wwwtyro/Astray |
+| `game/sky-road/` — «Небесная трасса»: код, модели из фигур, звук и иконки (`icon-*.png`, `assets/icons/aero/sky-road.png` — кадры из самой игры) | сделано для этого репозитория | — | — |
+| `game/sky-road/three.module.min.js` — three.js r170 | three.js authors | MIT (`LICENSES/three.js/LICENSE`) | https://github.com/mrdoob/three.js |
+
+Идея камеры «рыбий глаз» с dolly zoom взята из открытого навыка Meng To `scroll-fisheye-dolly-zoom`
+(https://github.com/MengTo/Skills/tree/main/agent-skills/3d/scroll-fisheye-dolly-zoom): формулы
+`spread = 1 + 0.72·w` и `curve = 0.3·w²` и бочкообразный проход вокруг гонщика. Код написан заново.
 
 ## Шрифт
 
