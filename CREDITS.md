@@ -54,3 +54,4 @@ Sony Interactive Entertainment; это фанатская страница, с S
 | Шрифт | Автор | Лицензия |
 | --- | --- | --- |
 | M PLUS 1p (Google Fonts) | M+ Fonts Project | SIL OFL 1.1 |
+| Unbounded и Onest в игре «Небесная трасса» (`game/sky-road/fonts/`, файлы с Google Fonts) | The Unbounded Project Authors, The Onest Project Authors | SIL OFL 1.1 (`game/sky-road/fonts/OFL-*.txt`) |

@@ -553,6 +553,7 @@ export function makeOrb(glowTex) {
   glow.scale.set(1.7, 1.7, 1);
   g.add(glow);
   g.userData.ring = ring;
+  g.userData.glow = glow;
   return g;
 }
 export function makeHeart(glowTex) {
@@ -565,6 +566,7 @@ export function makeHeart(glowTex) {
   const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xff5a4e, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.6 }));
   glow.scale.set(2, 2, 1);
   g.add(glow);
+  g.userData.glow = glow;
   return g;
 }
 

@@ -6,6 +6,8 @@ import {
 } from './models.js';
 import { bakeTextures } from './texgen.js';
 import { patch } from './shaders.js';
+import { t, setLang, locale } from './i18n.js';
+import { platform, initPlatform } from './platform.js';
 
 /* =====================================================================
    Небесная трасса — бесконечная поездка на мотоцикле по горному перевалу
@@ -20,8 +22,12 @@ import { patch } from './shaders.js';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => Array.from(document.querySelectorAll(s));
-const fmt = (n) => Math.round(n).toLocaleString('ru-RU');
-const fmtKm = (m) => `${(m / 1000).toFixed(2).replace('.', ',')} км`;
+// площадка (Яндекс Игры) подключается первой: от неё зависит язык; на обычном сайте это мгновенно
+await initPlatform();
+setLang(platform.lang || navigator.language || 'ru');
+const fmt = (n) => Math.round(n).toLocaleString(locale);
+const fmtKm = (m) => `${(m / 1000).toFixed(2).replace('.', locale === 'ru-RU' ? ',' : '.')} ${t('km')}`;
+const CAPTURE = /[?&]capture\b/.test(location.search); // режим съёмки видео и скриншотов: кадры по команде
 
 /* ---------- настройки и рекорды: localStorage может быть недоступен ---------- */
 const store = {
@@ -36,7 +42,8 @@ const saveSettings = () => store.set('settings', settings);
 const hasTouch = matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
 const touchFirst = matchMedia('(pointer: coarse)').matches; // телефон или планшет
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const inFrame = (() => { try { return window.self !== window.top; } catch (_) { return true; } })();
+// игра в меню своего сайта: фрейм того же адреса, сверху справа там крестик, поэтому сдвигаем паузу
+const inFrame = (() => { try { return window.self !== window.top && !!window.parent.location.href; } catch (_) { return false; } })();
 document.documentElement.classList.toggle('no-touch', !touchFirst);
 document.documentElement.classList.toggle('in-frame', inFrame);
 
@@ -54,7 +61,7 @@ let renderer;
 try {
   renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false });
 } catch (err) {
-  fatal('Не получилось включить 3D-графику. Обновите браузер или включите аппаратное ускорение в его настройках.');
+  fatal(t('fatalGL'));
   throw err;
 }
 renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -64,7 +71,7 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 canvas.addEventListener('webglcontextlost', (e) => {
   e.preventDefault();
-  fatal('Графика устройства сбросилась. Перезагрузите игру, рекорд сохранён.');
+  fatal(t('fatalLost'));
 });
 const HDR = renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float');
 const MAX_SAMPLES = renderer.capabilities.maxSamples || 0;
@@ -1502,7 +1509,8 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyP' || (e.code === 'Escape' && !inFrame)) { togglePause(); return; }
   if (e.code === 'KeyM') { setSetting('sound', !settings.sound); return; }
   if (e.code === 'Enter' || e.code === 'NumpadEnter') {
-    if (G.state === 'menu' || G.state === 'over') { e.preventDefault(); startRun(); }
+    if (G.state === 'menu') { e.preventDefault(); startRun(); }
+    else if (G.state === 'over') { e.preventDefault(); afterAd(startRun); }
     else if (G.state === 'paused') { e.preventDefault(); resume(); }
   }
   if (KEY.boost.includes(e.code) && G.state === 'play') sound.init();
@@ -1537,6 +1545,7 @@ touchLayer.addEventListener('pointercancel', endPointer);
 touchLayer.addEventListener('lostpointercapture', endPointer);
 touchLayer.addEventListener('contextmenu', (e) => e.preventDefault());
 document.addEventListener('gesturestart', (e) => e.preventDefault());
+document.addEventListener('contextmenu', (e) => e.preventDefault());
 document.addEventListener('dblclick', (e) => e.preventDefault());
 
 const boostBtn = $('#boostBtn');
@@ -1569,12 +1578,12 @@ async function enableTilt() {
     if (!input.tiltOn) { addEventListener('deviceorientation', onOrientation); input.tiltOn = true; }
     input.tiltNeutral = null;
     setTimeout(() => {
-      if (!input.tiltSeen && settings.control === 'tilt') { setSetting('control', 'touch'); toast('Наклон недоступен, руль касанием', 'bad'); }
+      if (!input.tiltSeen && settings.control === 'tilt') { setSetting('control', 'touch'); toast(t('toastTiltNo'), 'bad'); }
     }, 1500);
     return true;
   } catch (_) {
     setSetting('control', 'touch');
-    toast('Наклон недоступен, руль касанием', 'bad');
+    toast(t('toastTiltNo'), 'bad');
     return false;
   }
 }
@@ -1597,7 +1606,8 @@ function pollPad() {
   const start = btn(9), a = btn(0);
   if (start && !P.prevStart) togglePause();
   if (a && !P.prevA) {
-    if (G.state === 'menu' || G.state === 'over') startRun();
+    if (G.state === 'menu') startRun();
+    else if (G.state === 'over') afterAd(startRun);
     else if (G.state === 'paused') resume();
   }
   P.prevStart = start;
@@ -1648,7 +1658,7 @@ menuEl.addEventListener('pointercancel', endPinch);
 const G = {
   state: 'menu', time: 0, needsRender: true, padSeen: false,
   runStart: 0, nextRow: 0, carTimer: 6, sinceHeart: 0, score: 0, orbs: 0, near: 0, bonus: 0, combo: 0, comboTimer: 0,
-  maxSpeed: 0, overTimer: 0, firstRun: true, nextKm: 1000, frameNo: 0,
+  maxSpeed: 0, overTimer: 0, firstRun: true, nextKm: 1000, frameNo: 0, adOpen: false, revived: false,
 };
 const rider = { s: 40, x: 0, vx: 0, speed: 22, lean: 0, hearts: 3, meter: 0.5, boostToggle: false, boostLevel: 0, invuln: 0, wheel: 0, braking: false, steer: 0 };
 const lens = { w: 0, manual: 0, curve: 0 };
@@ -1676,17 +1686,13 @@ let zonesTimer = 0;
 function hideZonesSoon() { if (!ui.zones.hidden && !zonesTimer) zonesTimer = setTimeout(() => ui.zones.classList.add('is-gone'), 1800); }
 
 function updateHints() {
-  let text;
-  if (G.padSeen) text = 'Стик или крестовина — руль · <kbd>A</kbd> — ускорение · <kbd>B</kbd> — тормоз · <kbd>Start</kbd> — пауза';
-  else if (touchFirst && settings.control === 'tilt') text = 'Наклоняй устройство — руль. Кнопка с молнией или свайп вверх — ускорение.';
-  else if (touchFirst) text = 'Держи палец слева или справа — руль. Кнопка с молнией или свайп вверх — ускорение.';
-  else text = '<kbd>←</kbd> <kbd>→</kbd> или <kbd>A</kbd> <kbd>D</kbd> — руль · <kbd>пробел</kbd> — ускорение · <kbd>↓</kbd> — тормоз · <kbd>P</kbd> — пауза';
-  $('#controlsHint').innerHTML = text;
-  $('#lensHint').textContent = touchFirst ? 'Веди пальцем по экрану, чтобы осмотреться. Разведи два пальца, чтобы раскрыть линзу' : 'Тяни мышью, чтобы осмотреться. Колесо раскрывает линзу';
-  $('#boostKey').textContent = G.padSeen ? 'кнопка A' : touchFirst ? 'ускорение' : 'пробел';
+  const key = G.padSeen ? 'hintPad' : touchFirst && settings.control === 'tilt' ? 'hintTilt' : touchFirst ? 'hintTouch' : 'hintKeys';
+  $('#controlsHint').innerHTML = t(key);
+  $('#lensHint').textContent = t(touchFirst ? 'lensHintTouch' : 'lensHintMouse');
+  $('#boostKey').textContent = t(G.padSeen ? 'keyPad' : touchFirst ? 'keyTouch' : 'keyKeys');
 }
 function updateBest() {
-  $('#bestLine').innerHTML = best.score > 0 ? `Рекорд: <b>${fmt(best.score)}</b> очков · ${fmtKm(best.dist)}` : 'Рекорда пока нет. Самое время поставить.';
+  $('#bestLine').innerHTML = best.score > 0 ? t('best', { score: fmt(best.score), dist: fmtKm(best.dist) }) : t('bestNone');
 }
 function markAllMaterials() { scene.traverse((o) => { if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => { m.needsUpdate = true; }); }); }
 function applyShadows() {
@@ -1720,7 +1726,7 @@ function syncSettingsUI() {
     const key = seg.dataset.setting;
     for (const b of seg.querySelectorAll('button')) b.setAttribute('aria-pressed', String(settings[key] === b.dataset.value));
   }
-  for (const chip of $$('[data-toggle="sound"]')) { chip.setAttribute('aria-pressed', String(settings.sound)); chip.textContent = settings.sound ? 'Звук включён' : 'Звук выключен'; }
+  for (const chip of $$('[data-toggle="sound"]')) { chip.setAttribute('aria-pressed', String(settings.sound)); chip.textContent = t(settings.sound ? 'soundOn' : 'soundOff'); }
 }
 for (const seg of $$('.seg')) {
   seg.addEventListener('click', (e) => {
@@ -1733,7 +1739,8 @@ if (!hasTouch) for (const el of $$('[data-touch-only]')) el.remove();
 
 const docEl = document.documentElement;
 const fsBtn = $('#fsBtn');
-if ((document.fullscreenEnabled || document.webkitFullscreenEnabled) && (docEl.requestFullscreen || docEl.webkitRequestFullscreen)) {
+// на Яндекс Играх полным экраном управляет сама площадка
+if (platform.name !== 'yandex' && (document.fullscreenEnabled || document.webkitFullscreenEnabled) && (docEl.requestFullscreen || docEl.webkitRequestFullscreen)) {
   fsBtn.hidden = false;
   fsBtn.addEventListener('click', () => {
     const on = document.fullscreenElement || document.webkitFullscreenElement;
@@ -1742,7 +1749,8 @@ if ((document.fullscreenEnabled || document.webkitFullscreenEnabled) && (docEl.r
       if (r && r.catch) r.catch(() => {});
     } catch (_) { /* браузер отказал */ }
   });
-  const syncFs = () => { fsBtn.textContent = (document.fullscreenElement || document.webkitFullscreenElement) ? 'Выйти из полного экрана' : 'Во весь экран'; };
+  const syncFs = () => { fsBtn.textContent = t((document.fullscreenElement || document.webkitFullscreenElement) ? 'fsOff' : 'fsOn'); };
+  syncFs();
   document.addEventListener('fullscreenchange', syncFs);
   document.addEventListener('webkitfullscreenchange', syncFs);
 }
@@ -1772,7 +1780,7 @@ function startRun() {
   sound.init();
   if (settings.control === 'tilt' && hasTouch) { input.tiltNeutral = null; if (!input.tiltOn) enableTilt(); }
   clearEntities();
-  Object.assign(G, { runStart: rider.s, nextRow: rider.s + 240, carTimer: 7, sinceHeart: 0, score: 0, orbs: 0, near: 0, bonus: 0, combo: 0, comboTimer: 0, maxSpeed: 0, nextKm: 1000 });
+  Object.assign(G, { runStart: rider.s, nextRow: rider.s + 240, carTimer: 7, sinceHeart: 0, score: 0, orbs: 0, near: 0, bonus: 0, combo: 0, comboTimer: 0, maxSpeed: 0, nextKm: 1000, revived: false });
   Object.assign(rider, { hearts: 3, meter: 0.5, boostToggle: false, invuln: 0 });
   G.state = 'play';
   showScreen('play');
@@ -1785,6 +1793,7 @@ function startRun() {
   }
   G.firstRun = false;
   keepAwake(true);
+  platform.start();
   if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
 }
 function pause() {
@@ -1796,6 +1805,7 @@ function pause() {
   showScreen('pause');
   sound.suspend();
   keepAwake(false);
+  platform.stop();
 }
 function resume() {
   if (G.state !== 'paused') return;
@@ -1804,6 +1814,7 @@ function resume() {
   sound.init();
   input.tiltNeutral = null;
   keepAwake(true);
+  platform.start();
   last = performance.now();
 }
 function togglePause() { if (G.state === 'play') pause(); else if (G.state === 'paused') resume(); }
@@ -1814,6 +1825,7 @@ function toMenu() {
   showScreen('menu');
   sound.init();
   keepAwake(false);
+  platform.stop();
 }
 function gameOver() {
   G.state = 'over';
@@ -1825,20 +1837,56 @@ function gameOver() {
   const isRecord = score > best.score;
   if (isRecord) { best.score = score; best.dist = dist; store.set('best', best); }
   $('#overRecord').hidden = !isRecord;
-  $('#overTitle').textContent = isRecord ? 'Лучшая поездка' : 'Поездка окончена';
-  $('#overSub').textContent = isRecord ? 'Рекорд сохранён на этом устройстве.' : `Рекорд: ${fmt(best.score)} очков`;
+  $('#overTitle').textContent = t(isRecord ? 'overBest' : 'overTitle');
+  $('#overSub').textContent = isRecord ? t('overSaved') : t('overRecord', { score: fmt(best.score) });
+  $('#reviveBtn').hidden = !(platform.rewarded && !G.revived);
+  platform.stop();
+  platform.submitScore(best.score);
   $('#stScore').textContent = fmt(score);
   $('#stDist').textContent = fmtKm(dist);
   $('#stOrbs').textContent = fmt(G.orbs);
-  $('#stSpeed').textContent = `${fmt(G.maxSpeed * 3.6)} км/ч`;
+  $('#stSpeed').textContent = `${fmt(G.maxSpeed * 3.6)} ${t('kmh')}`;
 }
 $('#startBtn').addEventListener('click', startRun);
 $('#pauseBtn').addEventListener('click', pause);
 $('#resumeBtn').addEventListener('click', resume);
 $('#restartBtn').addEventListener('click', startRun);
 $('#menuBtn').addEventListener('click', toMenu);
-$('#againBtn').addEventListener('click', startRun);
-$('#overMenuBtn').addEventListener('click', toMenu);
+/* Реклама Яндекса: полноэкранная — только между поездками (как часто, решает площадка),
+   за награду — по желанию игрока, чтобы продолжить поездку с одной жизнью */
+let adBusy = false;
+function afterAd(fn) {
+  if (adBusy) return;
+  if (platform.name !== 'yandex') { fn(); return; }
+  adBusy = true;
+  platform.fullscreenAd().then(() => { adBusy = false; fn(); });
+}
+function revive() {
+  G.revived = true;
+  for (let i = obstacles.length - 1; i >= 0; i--) {
+    const d = obstacles[i].s - rider.s;
+    if (d > -12 && d < 90) { giveMesh(obstacles[i].type, obstacles[i].mesh); obstacles.splice(i, 1); }
+  }
+  Object.assign(rider, { hearts: 1, invuln: 3, boostToggle: false });
+  rider.speed = Math.max(rider.speed, 16);
+  G.state = 'play';
+  showScreen('play');
+  for (const k in lastHud) lastHud[k] = -1;
+  keepAwake(true);
+  platform.start();
+  toast(t('toastRevived'));
+}
+$('#againBtn').addEventListener('click', () => afterAd(startRun));
+$('#overMenuBtn').addEventListener('click', () => afterAd(toMenu));
+$('#reviveBtn').addEventListener('click', () => {
+  if (adBusy || G.state !== 'over') return;
+  adBusy = true;
+  platform.rewardedAd().then((ok) => { adBusy = false; if (ok && G.state === 'over') revive(); });
+});
+platform.hooks.adOpen = () => { G.adOpen = true; sound.suspend(); };
+platform.hooks.adClose = () => { G.adOpen = false; if (!document.hidden && G.state !== 'paused') sound.resume(); last = performance.now(); };
+platform.hooks.pause = () => { if (G.state === 'play') pause(); sound.suspend(); };
+platform.hooks.resume = () => { if (G.state === 'paused') platform.stop(true); else sound.resume(); last = performance.now(); };
 
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { pause(); sound.suspend(); keepAwake(false); }
@@ -1855,7 +1903,7 @@ function toggleBoost() {
   if (G.state !== 'play') return;
   if (rider.boostToggle) { rider.boostToggle = false; return; }
   if (rider.meter > 0.06) { rider.boostToggle = true; sound.whoosh(); }
-  else toast('Собери сферы для ускорения', 'bad');
+  else toast(t('toastNeedOrbs'), 'bad');
 }
 function pickType(d) {
   const r = Math.random();
@@ -1922,7 +1970,7 @@ function carAI(car, dt) {
 
 function hit(ob) {
   if (ob.type === 'cones' && rider.boostLevel > 0.5) {
-    knock(ob, 1); G.bonus += 20; sound.smash(); toast('Сбил конусы +20');
+    knock(ob, 1); G.bonus += 20; sound.smash(); toast(t('toastCones'));
     return;
   }
   ob.hitPlayer = true;
@@ -1939,7 +1987,7 @@ function hit(ob) {
   if (navigator.vibrate) try { navigator.vibrate(140); } catch (_) { /* нет вибро */ }
   knock(ob, 0.6);
   if (rider.hearts <= 0) gameOver();
-  else toast(rider.hearts === 1 ? 'Осталась одна жизнь' : 'Осторожно!', 'bad');
+  else toast(t(rider.hearts === 1 ? 'toastOneLife' : 'toastCareful'), 'bad');
 }
 function knock(ob, power) {
   if (ob.type === 'car') { ob.ghost = 1.6; ob.v += 4; return; }
@@ -1970,7 +2018,7 @@ function updateRider(dt) {
   const boosting = play && (boostHeld || rider.boostToggle) && rider.meter > 0;
   if (boosting) {
     rider.meter = Math.max(0, rider.meter - 0.29 * dt);
-    if (rider.meter <= 0) { rider.boostToggle = false; toast('Ускорение кончилось, собирай сферы', 'bad'); }
+    if (rider.meter <= 0) { rider.boostToggle = false; toast(t('toastBoostEmpty'), 'bad'); }
   }
   rider.boostLevel = damp(rider.boostLevel, boosting ? 1 : 0, boosting ? 4 : 2.2, dt);
 
@@ -2030,7 +2078,7 @@ function updateWorld(dt, prevS, d) {
     if (play && !ob.passed && ds < -(ob.hl + 1.0)) {
       ob.passed = true;
       if (!ob.hitPlayer && !ob.knocked && ob.ghost <= 0 && Math.abs(ob.x - rider.x) < ob.hw + 0.38 + 0.95) {
-        G.near++; G.bonus += 40; sound.near(); toast('Впритирку +40');
+        G.near++; G.bonus += 40; sound.near(); toast(t('toastNear'));
       }
     }
     if (ds < -40 || ds > 950) { giveMesh(ob.type, ob.mesh); obstacles.splice(i, 1); continue; }
@@ -2059,7 +2107,7 @@ function updateWorld(dt, prevS, d) {
         rider.hearts = Math.min(3, rider.hearts + 1);
         sound.heart();
         burst(_pos, 0xff8a7e);
-        toast('+1 жизнь');
+        toast(t('toastLife'));
       }
       giveMesh(p.type, p.mesh);
       pickups.splice(i, 1);
@@ -2073,6 +2121,9 @@ function updateWorld(dt, prevS, d) {
     p.mesh.position.set(SMP.px + SMP.rx * p.x + SMP.ux * bob, SMP.py + SMP.ry * p.x + SMP.uy * bob, SMP.pz + SMP.rz * p.x + SMP.uz * bob);
     orient(p.mesh, SMP, G.time * 2 + p.phase);
     if (p.mesh.userData.ring) p.mesh.userData.ring.rotation.x = G.time * 2.4 + p.phase;
+    // ореол гаснет у самой камеры, иначе пролетающая мимо сфера раздувается в пятно
+    const glow = p.mesh.userData.glow;
+    if (glow) glow.material.opacity = 0.6 * smooth(clamp((p.mesh.position.distanceTo(camera.position) - 3) / 7, 0, 1));
   }
   G.comboTimer = Math.max(0, G.comboTimer - dt);
   for (const b of bursts) {
@@ -2089,7 +2140,7 @@ function updateWorld(dt, prevS, d) {
   }
   if (play) {
     G.score = (rider.s - G.runStart) + G.orbs * 25 + G.bonus;
-    if (rider.s - G.runStart >= G.nextKm) { toast(`${G.nextKm / 1000} км`); G.nextKm += 1000; }
+    if (rider.s - G.runStart >= G.nextKm) { toast(t('toastKm', { n: G.nextKm / 1000 })); G.nextKm += 1000; }
   }
 }
 
@@ -2322,7 +2373,7 @@ function updateHud() {
   ui.veil.style.setProperty('--vig', (0.24 + rider.boostLevel * 0.22).toFixed(3));
   if (G.state === 'menu') {
     const alt = Math.round(ALT0 + SMP_BIKE.py);
-    if (alt !== lastHud.alt) { lastHud.alt = alt; ui.kicker.textContent = `перевал над облаками · высота ${fmt(alt)} м`; }
+    if (alt !== lastHud.alt) { lastHud.alt = alt; ui.kicker.textContent = t('kicker', { alt: fmt(alt) }); }
     return;
   }
   if (ui.hud.hidden) return;
@@ -2331,7 +2382,7 @@ function updateHud() {
   const km = Math.floor((rider.s - G.runStart) / 10);
   if (km !== lastHud.km) { lastHud.km = km; ui.km.textContent = fmtKm(km * 10); }
   const alt = Math.round(ALT0 + SMP_BIKE.py);
-  if (alt !== lastHud.alt) { lastHud.alt = alt; ui.alt.textContent = `${fmt(alt)} м`; }
+  if (alt !== lastHud.alt) { lastHud.alt = alt; ui.alt.textContent = `${fmt(alt)} ${t('m')}`; }
   const sp = Math.round(rider.speed * 3.6);
   if (sp !== lastHud.speed) { lastHud.speed = sp; ui.speed.textContent = sp; }
   if (rider.hearts !== lastHud.hearts) { lastHud.hearts = rider.hearts; heartEls.forEach((h, i) => h.classList.toggle('is-lost', i >= rider.hearts)); }
@@ -2348,9 +2399,13 @@ let last = performance.now();
 const perf = { acc: 0, n: 0, warm: 0, cool: 0 };
 function frame(now) {
   requestAnimationFrame(frame);
-  pollPad();
   const raw = (now - last) / 1000;
   last = now;
+  tick(raw);
+}
+function tick(raw, noRender = false) {
+  pollPad();
+  if (G.adOpen) return;
   if (G.state === 'paused') {
     if (G.needsRender) { renderFrame(); G.needsRender = false; }
     return;
@@ -2374,7 +2429,7 @@ function frame(now) {
   }
   sound.update(rider.speed, rider.boostLevel, G.state === 'play', weather.wet);
   renderer.shadowMap.needsUpdate = (G.frameNo++ % Q.shadowEvery) === 0;
-  renderFrame();
+  if (!noRender) renderFrame();
   // качество подстраивается под устройство: разрешение вверх и вниз, потом дорогие эффекты
   if (settings.quality === 'auto' && !document.hidden) {
     perf.warm += raw;
@@ -2432,12 +2487,25 @@ rain.visible = true;
 (renderer.compileAsync ? renderer.compileAsync(scene, camera) : Promise.resolve()).catch(() => {}).then(() => {
   for (const [type, m] of warm) giveMesh(type, m);
   rain.visible = false;
-  requestAnimationFrame((t) => {
-    last = t;
-    frame(t);
-    requestAnimationFrame(() => { $('#loading').hidden = true; });
+  if (CAPTURE) { $('#loading').hidden = true; window.skyRoadReady = true; return; }
+  requestAnimationFrame((now) => {
+    last = now;
+    frame(now);
+    requestAnimationFrame(() => { $('#loading').hidden = true; platform.ready(); });
   });
 });
 
 // для отладки в консоли
-window.skyRoad = { G, rider, lens, settings, Q, weather, look, pal, renderer, chunks, stats };
+// переход в другую точку пути (для съёмки ролика): мир вокруг строится сразу
+function jumpTo(s) {
+  rider.s = s;
+  clearEntities();
+  G.nextRow = s + 200;
+  rebuildChunks();
+  for (const o of mountains) placeMountain(o, s + 200, s + 3200);
+  for (const o of spires) placeSpire(o, s + 80, s + 1400);
+  for (const p of puffs) placePuff(p, s - 30, s + 1100);
+  placeFlock(flocks[0], s + 300);
+  placeFlock(flocks[1], s + 520);
+}
+window.skyRoad = { G, rider, lens, settings, Q, weather, look, pal, renderer, chunks, stats, obstacles, pickups, LANES, input, tick, jumpTo, startRun, gameOver, platform, camera, bike, renderFrame, updateSunView, sideMode, path };

@@ -18,10 +18,24 @@
 <link rel="modulepreload" href="models.js">
 <link rel="modulepreload" href="texgen.js">
 <link rel="modulepreload" href="shaders.js">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600&family=Unbounded:wght@500;700;800&display=swap">
+<link rel="modulepreload" href="i18n.js">
+<link rel="modulepreload" href="platform.js">
+<link rel="preload" href="fonts/unbounded-cyrillic-c86556.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/onest-cyrillic-4c7562.woff2" as="font" type="font/woff2" crossorigin>
 <style>
+  /* Шрифты Unbounded и Onest (SIL OFL 1.1) лежат рядом в fonts/: игре не нужны внешние запросы */
+  @font-face { font-family: 'Onest'; font-style: normal; font-weight: 400; font-display: swap; src: url(fonts/onest-cyrillic-4c7562.woff2) format('woff2'); unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116; }
+  @font-face { font-family: 'Onest'; font-style: normal; font-weight: 400; font-display: swap; src: url(fonts/onest-latin-cebbb5.woff2) format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+  @font-face { font-family: 'Onest'; font-style: normal; font-weight: 500; font-display: swap; src: url(fonts/onest-cyrillic-4c7562.woff2) format('woff2'); unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116; }
+  @font-face { font-family: 'Onest'; font-style: normal; font-weight: 500; font-display: swap; src: url(fonts/onest-latin-cebbb5.woff2) format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+  @font-face { font-family: 'Onest'; font-style: normal; font-weight: 600; font-display: swap; src: url(fonts/onest-cyrillic-4c7562.woff2) format('woff2'); unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116; }
+  @font-face { font-family: 'Onest'; font-style: normal; font-weight: 600; font-display: swap; src: url(fonts/onest-latin-cebbb5.woff2) format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+  @font-face { font-family: 'Unbounded'; font-style: normal; font-weight: 500; font-display: swap; src: url(fonts/unbounded-cyrillic-c86556.woff2) format('woff2'); unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116; }
+  @font-face { font-family: 'Unbounded'; font-style: normal; font-weight: 500; font-display: swap; src: url(fonts/unbounded-latin-06f2e4.woff2) format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+  @font-face { font-family: 'Unbounded'; font-style: normal; font-weight: 700; font-display: swap; src: url(fonts/unbounded-cyrillic-c86556.woff2) format('woff2'); unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116; }
+  @font-face { font-family: 'Unbounded'; font-style: normal; font-weight: 700; font-display: swap; src: url(fonts/unbounded-latin-06f2e4.woff2) format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+  @font-face { font-family: 'Unbounded'; font-style: normal; font-weight: 800; font-display: swap; src: url(fonts/unbounded-cyrillic-c86556.woff2) format('woff2'); unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116; }
+  @font-face { font-family: 'Unbounded'; font-style: normal; font-weight: 800; font-display: swap; src: url(fonts/unbounded-latin-06f2e4.woff2) format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
   /* Слои снизу вверх: холст сцены → сенсорный слой руля → HUD → экраны меню.
      Палитра из заката над облаками: белый пар, коралловая куртка гонщика, бирюзовые сферы. */
   :root {
@@ -138,6 +152,9 @@
   .btn:active { transform: translateY(1px) scale(.99); }
   .btn--ghost { background: rgba(255, 255, 255, .12); color: var(--ink); box-shadow: none; font-size: 16px; padding: 13px 20px; border: 1px solid var(--edge); }
   .btn--ghost:hover { background: rgba(255, 255, 255, .2); box-shadow: none; }
+  .btn--ad { display: flex; align-items: center; justify-content: center; gap: 10px; background: var(--orb); color: #0f2a33; box-shadow: 0 8px 26px rgba(143, 244, 255, .35); font-size: 16px; }
+  .btn--ad svg { width: 22px; height: 22px; fill: #0f2a33; flex: none; }
+  .btn--ad:hover { box-shadow: 0 10px 30px rgba(143, 244, 255, .5); }
   .btn-row { display: flex; gap: 10px; }
   .btn-row .btn { flex: 1; }
 
@@ -202,14 +219,14 @@
 </style>
 </head>
 <body>
-<canvas id="scene" aria-label="Мотоцикл едет по горной трассе над облаками"></canvas>
+<canvas id="scene" data-i18n-aria="canvas" aria-label="Мотоцикл едет по горной трассе над облаками"></canvas>
 <div class="touch" id="touch"></div>
 <div class="veil" id="veil"></div>
 <div class="flash" id="flash"></div>
 
 <div class="zones" id="zones" hidden>
-  <div class="zone"><svg viewBox="0 0 48 48"><path d="M29 12 17 24l12 12"/></svg>влево</div>
-  <div class="zone"><svg viewBox="0 0 48 48"><path d="m19 12 12 12-12 12"/></svg>вправо</div>
+  <div class="zone"><svg viewBox="0 0 48 48"><path d="M29 12 17 24l12 12"/></svg><span data-i18n="left">влево</span></div>
+  <div class="zone"><svg viewBox="0 0 48 48"><path d="m19 12 12 12-12 12"/></svg><span data-i18n="right">вправо</span></div>
 </div>
 
 <div class="hud" id="hud" hidden>
@@ -217,14 +234,14 @@
     <div class="hud__score" id="hudScore">0</div>
     <div class="hud__meta"><span id="hudKm">0,00 км</span> · <span id="hudAlt">2 130 м</span></div>
   </div>
-  <div class="hud__hearts" id="hudHearts" aria-label="Жизни"></div>
+  <div class="hud__hearts" id="hudHearts" data-i18n-aria="lives" aria-label="Жизни"></div>
   <div class="hud__right">
-    <div class="hud__speed"><b id="hudSpeed">0</b><small>км/ч</small></div>
-    <button class="icon-btn" id="pauseBtn" type="button" aria-label="Пауза"><svg viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg></button>
+    <div class="hud__speed"><b id="hudSpeed">0</b><small data-i18n="kmh">км/ч</small></div>
+    <button class="icon-btn" id="pauseBtn" type="button" data-i18n-aria="pauseAria" aria-label="Пауза"><svg viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg></button>
   </div>
 </div>
 
-<button class="boost" id="boostBtn" type="button" tabindex="-1" aria-label="Ускорение" hidden>
+<button class="boost" id="boostBtn" type="button" tabindex="-1" data-i18n-aria="boostAria" aria-label="Ускорение" hidden>
   <svg viewBox="0 0 24 24"><path d="M13.5 2 5 13.2h5.6L9.4 22 19 9.8h-5.7z"/></svg>
   <span class="boost__key" id="boostKey">пробел</span>
 </button>
@@ -234,18 +251,18 @@
 <section class="screen screen--menu" id="menu" hidden>
   <header class="brand">
     <p class="brand__kicker" id="kicker">перевал над облаками · высота 2 130 м</p>
-    <h1 class="brand__title"><span>Небесная</span><span>трасса</span></h1>
-    <p class="brand__lede">Горная дорога не кончается. Объезжай камни, упавшие ели, заграждения и машины, собирай сферы: они заряжают ускорение.</p>
+    <h1 class="brand__title"><span data-i18n="title1">Небесная</span><span data-i18n="title2">трасса</span></h1>
+    <p class="brand__lede" data-i18n="lede">Горная дорога не кончается. Объезжай камни, упавшие ели, заграждения и машины, собирай сферы: они заряжают ускорение.</p>
   </header>
   <div class="menu-foot">
     <div class="panel">
-      <button class="btn" id="startBtn" type="button">Поехали</button>
+      <button class="btn" id="startBtn" type="button" data-i18n="start">Поехали</button>
       <p class="hint" id="controlsHint"></p>
       <div class="settings">
-        <div class="seg" data-setting="lens"><span class="seg__label">Линза</span><div class="seg__opts"><button type="button" data-value="off">Нет</button><button type="button" data-value="soft">Мягкая</button><button type="button" data-value="full">Полная</button></div></div>
-        <div class="seg" data-setting="control" data-touch-only><span class="seg__label">Руль</span><div class="seg__opts"><button type="button" data-value="touch">Касание</button><button type="button" data-value="tilt">Наклон</button></div></div>
-        <div class="seg" data-setting="quality"><span class="seg__label">Графика</span><div class="seg__opts"><button type="button" data-value="auto">Авто</button><button type="button" data-value="low">Проще</button><button type="button" data-value="high">Чётче</button></div></div>
-        <div class="seg seg--paint" data-setting="livery"><span class="seg__label">Байк</span><div class="seg__opts"><button type="button" data-value="teal" aria-label="Бирюзовый мотоцикл" style="--sw:#0d7a84"></button><button type="button" data-value="red" aria-label="Красный мотоцикл" style="--sw:#c3141b"></button><button type="button" data-value="black" aria-label="Чёрный мотоцикл" style="--sw:#141519"></button><button type="button" data-value="white" aria-label="Белый мотоцикл" style="--sw:#ebeae6"></button></div></div>
+        <div class="seg" data-setting="lens"><span class="seg__label" data-i18n="lens">Линза</span><div class="seg__opts"><button type="button" data-value="off" data-i18n="lensOff">Нет</button><button type="button" data-value="soft" data-i18n="lensSoft">Мягкая</button><button type="button" data-value="full" data-i18n="lensFull">Полная</button></div></div>
+        <div class="seg" data-setting="control" data-touch-only><span class="seg__label" data-i18n="control">Руль</span><div class="seg__opts"><button type="button" data-value="touch" data-i18n="ctlTouch">Касание</button><button type="button" data-value="tilt" data-i18n="ctlTilt">Наклон</button></div></div>
+        <div class="seg" data-setting="quality"><span class="seg__label" data-i18n="quality">Графика</span><div class="seg__opts"><button type="button" data-value="auto" data-i18n="qAuto">Авто</button><button type="button" data-value="low" data-i18n="qLow">Проще</button><button type="button" data-value="high" data-i18n="qHigh">Чётче</button></div></div>
+        <div class="seg seg--paint" data-setting="livery"><span class="seg__label" data-i18n="bike">Байк</span><div class="seg__opts"><button type="button" data-value="teal" data-i18n-aria="bikeTeal" aria-label="Бирюзовый мотоцикл" style="--sw:#0d7a84"></button><button type="button" data-value="red" data-i18n-aria="bikeRed" aria-label="Красный мотоцикл" style="--sw:#c3141b"></button><button type="button" data-value="black" data-i18n-aria="bikeBlack" aria-label="Чёрный мотоцикл" style="--sw:#141519"></button><button type="button" data-value="white" data-i18n-aria="bikeWhite" aria-label="Белый мотоцикл" style="--sw:#ebeae6"></button></div></div>
         <div class="chips">
           <button class="chip" type="button" data-toggle="sound">Звук</button>
           <button class="chip" type="button" id="fsBtn" hidden>Во весь экран</button>
@@ -259,14 +276,14 @@
 
 <section class="screen screen--center" id="pause" hidden>
   <div class="panel panel--card">
-    <h2 class="panel__title">Пауза</h2>
-    <button class="btn" id="resumeBtn" type="button">Продолжить</button>
+    <h2 class="panel__title" data-i18n="pauseTitle">Пауза</h2>
+    <button class="btn" id="resumeBtn" type="button" data-i18n="resume">Продолжить</button>
     <div class="btn-row">
-      <button class="btn btn--ghost" id="restartBtn" type="button">Заново</button>
-      <button class="btn btn--ghost" id="menuBtn" type="button">В меню</button>
+      <button class="btn btn--ghost" id="restartBtn" type="button" data-i18n="restart">Заново</button>
+      <button class="btn btn--ghost" id="menuBtn" type="button" data-i18n="toMenu">В меню</button>
     </div>
     <div class="settings">
-      <div class="seg" data-setting="lens"><span class="seg__label">Линза</span><div class="seg__opts"><button type="button" data-value="off">Нет</button><button type="button" data-value="soft">Мягкая</button><button type="button" data-value="full">Полная</button></div></div>
+      <div class="seg" data-setting="lens"><span class="seg__label" data-i18n="lens">Линза</span><div class="seg__opts"><button type="button" data-value="off" data-i18n="lensOff">Нет</button><button type="button" data-value="soft" data-i18n="lensSoft">Мягкая</button><button type="button" data-value="full" data-i18n="lensFull">Полная</button></div></div>
       <div class="chips" style="justify-content:center"><button class="chip" type="button" data-toggle="sound">Звук</button></div>
     </div>
   </div>
@@ -274,22 +291,23 @@
 
 <section class="screen screen--center" id="over" hidden>
   <div class="panel panel--card">
-    <span class="record" id="overRecord" hidden>Новый рекорд</span>
+    <span class="record" id="overRecord" hidden data-i18n="record">Новый рекорд</span>
     <h2 class="panel__title" id="overTitle">Поездка окончена</h2>
     <p class="panel__sub" id="overSub"></p>
     <dl class="stats">
-      <div><dt>Очки</dt><dd id="stScore">0</dd></div>
-      <div><dt>Путь</dt><dd id="stDist">0 км</dd></div>
-      <div><dt>Сферы</dt><dd id="stOrbs">0</dd></div>
-      <div><dt>Быстрее всего</dt><dd id="stSpeed">0</dd></div>
+      <div><dt data-i18n="stScore">Очки</dt><dd id="stScore">0</dd></div>
+      <div><dt data-i18n="stDist">Путь</dt><dd id="stDist">0 км</dd></div>
+      <div><dt data-i18n="stOrbs">Сферы</dt><dd id="stOrbs">0</dd></div>
+      <div><dt data-i18n="stSpeed">Быстрее всего</dt><dd id="stSpeed">0</dd></div>
     </dl>
-    <button class="btn" id="againBtn" type="button">Ещё раз</button>
-    <button class="btn btn--ghost" id="overMenuBtn" type="button">В меню</button>
+    <button class="btn btn--ad" id="reviveBtn" type="button" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m10 9 5 3-5 3z" fill="#24101a"/></svg><span data-i18n="revive">Смотреть рекламу и продолжить</span></button>
+    <button class="btn" id="againBtn" type="button" data-i18n="again">Ещё раз</button>
+    <button class="btn btn--ghost" id="overMenuBtn" type="button" data-i18n="toMenu">В меню</button>
   </div>
 </section>
 
-<div class="loading" id="loading">Поднимаемся на перевал…</div>
-<div class="fatal" id="fatal" hidden><div><p id="fatalText"></p><button class="btn" type="button" onclick="location.reload()" style="width:auto;margin:0 auto">Перезагрузить</button></div></div>
+<div class="loading" id="loading" data-i18n="loading">Поднимаемся на перевал…</div>
+<div class="fatal" id="fatal" hidden><div><p id="fatalText"></p><button class="btn" type="button" onclick="location.reload()" style="width:auto;margin:0 auto" data-i18n="reload">Перезагрузить</button></div></div>
 <noscript><div class="fatal"><p>Для игры нужен JavaScript.</p></div></noscript>
 
 <script type="module" src="game.js"></script>
