@@ -3,7 +3,8 @@
      у каждого слоя своя карта нормалей;
    - дорога: асфальт, разметка без текстур (чёткая на любом расстоянии), колеи, лужи в дождь;
    - трава и деревья качаются на ветру, по лугам бегут порывы, трава светится против солнца;
-   - туман светлее и теплее в сторону солнца и гуще у облаков, низ всего тонет в дымке. */
+   - туман светлее и теплее в сторону солнца и гуще у облаков, низ всего тонет в дымке;
+   - ночью фара высвечивает дорогу и обочину конусом метров на сто, разметка в луче светится. */
 
 const VS_DECL = /* glsl */`
 varying float vWY;
@@ -77,6 +78,10 @@ uniform float uTime;
   varying vec2 vTUv;
   uniform sampler2D tAsp, tAspN, tNoise;
   uniform float uWet, uNight;
+#endif
+#ifdef SR_HEAD
+  uniform vec3 uHeadPosV, uHeadDirV, uHeadCol;
+  uniform float uHeadI;
 #endif
 `;
 const FS_FUNCS = /* glsl */`
@@ -164,6 +169,30 @@ const FS_NORMAL = /* glsl */`
   #include <normal_fragment_maps>
 #endif
 `;
+/* Пятно фары. Обычный прожектор у земли бьёт по дороге почти по касательной, и даль остаётся
+   чёрной, поэтому свет фары считаем отдельно: конус вдоль хода мотоцикла, яркость падает
+   с расстоянием и почти не зависит от угла падения. Всё в координатах камеры. */
+const FS_HEAD = /* glsl */`
+#ifdef SR_HEAD
+if (uHeadI > 0.001) {
+  vec3 srHp = -vViewPosition - uHeadPosV;
+  float srAl = dot(srHp, uHeadDirV);
+  // слабый отсвет вокруг мотоцикла, чтобы дорога под ним не тонула в черноте
+  outgoingLight += diffuseColor.rgb * uHeadCol * uHeadI * 0.16 * exp(-dot(srHp, srHp) / 50.0);
+  if (srAl > 0.5) {
+    float srRr = length(srHp - uHeadDirV * srAl);
+    float srCone = 1.0 - smoothstep(0.35, 1.0, srRr / (srAl * 0.3 + 0.9));
+    float srFall = smoothstep(2.5, 10.0, srAl) * pow(max(1.0 - srAl / 135.0, 0.0), 1.5);
+    float srFace = clamp(dot(normal, -normalize(srHp)), 0.0, 1.0);
+    float srHI = uHeadI * srCone * srFall * (0.45 + 0.55 * sqrt(srFace));
+    outgoingLight += diffuseColor.rgb * uHeadCol * srHI;
+    #ifdef SR_ROAD
+      outgoingLight += uHeadCol * srPaint * srHI * 0.5;
+    #endif
+  }
+}
+#endif
+`;
 const FS_FOG = /* glsl */`
 #ifdef SR_MIST
   gl_FragColor.rgb = mix(gl_FragColor.rgb, uMist, smoothstep(16.0, -4.0, vWY) * 0.92);
@@ -181,11 +210,13 @@ const FS_FOG = /* glsl */`
 `;
 
 /**
- * S — общие униформы: time, wind, mist, sunView, fogSun, heightFog, wet, night, tex (текстуры) и road ({ width, lane })
- * o — что включить: fogScale, mist, wind (сила), upNormals, trans, terrain ({ snowY, scale: [a, b], tri }), road
+ * S — общие униформы: time, wind, mist, sunView, fogSun, heightFog, wet, night, headPosV, headDirV, headCol, headI,
+ *     tex (текстуры) и road ({ width, lane })
+ * o — что включить: fogScale, mist, wind (сила), upNormals, trans, terrain ({ snowY, scale: [a, b], tri }), road,
+ *     lamp (свет фары, по умолчанию включён; далёким горам не нужен)
  */
 export function patch(mat, S, o = {}) {
-  const fogScale = o.fogScale ?? 1, mist = o.mist ?? true, wind = o.wind || 0, terrain = o.terrain || null, road = !!o.road;
+  const fogScale = o.fogScale ?? 1, mist = o.mist ?? true, wind = o.wind || 0, terrain = o.terrain || null, road = !!o.road, lamp = o.lamp ?? true;
   const defs = [];
   if (terrain) defs.push('#define SR_TERRAIN');
   if (terrain && terrain.tri) defs.push('#define SR_TRI');
@@ -194,6 +225,7 @@ export function patch(mat, S, o = {}) {
   if (o.trans) defs.push('#define SR_TRANS');
   if (mist) defs.push('#define SR_MIST');
   if (o.upNormals) defs.push('#define SR_UPN');
+  if (lamp) defs.push('#define SR_HEAD');
   const head = `${defs.join('\n')}\n`;
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, {
@@ -205,6 +237,7 @@ export function patch(mat, S, o = {}) {
         uSnowY: terrain.snowY, uTexScale: { value: { x: terrain.scale[0], y: terrain.scale[1], isVector2: true } },
       });
     }
+    if (lamp) Object.assign(sh.uniforms, { uHeadPosV: S.headPosV, uHeadDirV: S.headDirV, uHeadCol: S.headCol, uHeadI: S.headI });
     if (road) Object.assign(sh.uniforms, { tAsp: { value: S.tex.asphalt }, tAspN: { value: S.tex.asphaltN }, tNoise: { value: S.tex.noise }, uWet: S.wet, uNight: S.night });
     let vs = sh.vertexShader, fs = sh.fragmentShader;
     vs = head + vs.replace('#include <common>', `#include <common>\n${VS_DECL}`)
@@ -229,6 +262,7 @@ export function patch(mat, S, o = {}) {
       }
       #include <opaque_fragment>`);
     }
+    if (lamp) fs = fs.replace('#include <opaque_fragment>', `${FS_HEAD}\n#include <opaque_fragment>`);
     sh.vertexShader = vs;
     sh.fragmentShader = fs;
   };

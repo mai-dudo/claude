@@ -113,6 +113,8 @@ const U = {
   time: { value: 0 }, wind: { value: 1 }, mist: { value: new THREE.Color('#ffffff') },
   sunView: { value: new THREE.Vector3(0, 0, -1) }, fogSun: { value: new THREE.Color('#ffffff') }, heightFog: { value: 1.7 },
   wet: { value: 0 }, night: { value: 0 }, tex: TEX, road: { width: 12.4, lane: 12.4 / 3 },
+  // фара: положение и направление луча в координатах камеры, цвет и сила (ночью)
+  headPosV: { value: new THREE.Vector3() }, headDirV: { value: new THREE.Vector3(0, 0, -1) }, headCol: { value: new THREE.Color('#fff0d8') }, headI: { value: 0 },
 };
 const enhance = (mat, o) => patch(mat, U, o);
 
@@ -353,7 +355,7 @@ const PALETTES = [
   },
   { // ночь: вместо солнца луна
     zenith: '#050822', mid: '#111a48', horizon: '#323870', below: '#252a58', sun: '#c8d4ff', sunElev: 0.45, sunAz: 2.8, disc: 0.15,
-    fog: '#252c5e', hemiSky: '#5a6cb5', hemiGround: '#1c2044', hemiI: 1.25, sunCol: '#9fb0ff', sunI: 0.75, envI: 0.65, exposure: 1.55,
+    fog: '#252c5e', hemiSky: '#5a6cb5', hemiGround: '#1c2044', hemiI: 1.45, sunCol: '#9fb0ff', sunI: 0.9, envI: 0.65, exposure: 1.62,
     cloudLit: '#8592cf', cloudShade: '#2a2f64', cLit: '#5d6aa8', cShade: '#1c2150', cover: 0.35,
     mount: ['#1b204c', '#252c5e', '#333d74'], stars: 1, night: 1, sat: 0.92, contrast: 1.04, tint: '#eef2ff', motes: 0.9, moteCol: '#d9ff8a',
   },
@@ -1068,7 +1070,7 @@ function rebuildChunks() {
 /* =====================================================================
    Даль: горы со снегом, скалы из облаков, клубы облаков
    ===================================================================== */
-const mountainMat = enhance(new THREE.MeshLambertMaterial({ vertexColors: true }), { fogScale: 0.4, terrain: { snowY: SNOW_MASSIF, scale: [1 / 60, 2], tri: true } });
+const mountainMat = enhance(new THREE.MeshLambertMaterial({ vertexColors: true }), { fogScale: 0.4, lamp: false, terrain: { snowY: SNOW_MASSIF, scale: [1 / 60, 2], tri: true } });
 let massifGeos = [];
 function buildMassifGeos() {
   for (const g of massifGeos) g.dispose();
@@ -1102,7 +1104,7 @@ function initMountains(s) {
   }
 }
 
-const spireMat = enhance(new THREE.MeshLambertMaterial({ vertexColors: true }));
+const spireMat = enhance(new THREE.MeshLambertMaterial({ vertexColors: true }), { lamp: false });
 const spireGeos = [0, 1, 2, 3].map((v) => {
   const R = mulberry32(100 + v);
   const g = new THREE.CylinderGeometry(0.16 + R() * 0.22, 1, 1, 9, 8, false);
@@ -1283,9 +1285,10 @@ const rainGeo = new THREE.BufferGeometry();
   rainGeo.setIndex(idx);
 }
 const rainMat = new THREE.ShaderMaterial({
-  uniforms: { uTime: U.time, uSpeed: { value: 0 }, uOpacity: { value: 0 }, uColor: { value: new THREE.Color('#c9d3e2') } },
+  uniforms: { uTime: U.time, uSpeed: { value: 0 }, uOpacity: { value: 0 }, uColor: { value: new THREE.Color('#c9d3e2') }, uHeadPosV: U.headPosV, uHeadDirV: U.headDirV, uHeadI: U.headI },
   vertexShader: /* glsl */`
     attribute vec2 aCorner; attribute vec3 aSeed; uniform float uTime, uSpeed; varying float vA;
+    uniform vec3 uHeadPosV, uHeadDirV; uniform float uHeadI; varying float vB;
     void main() {
       float fall = 24.0;
       vec3 p;
@@ -1296,11 +1299,15 @@ const rainMat = new THREE.ShaderMaterial({
       p -= v * aCorner.y * (0.5 + uSpeed * 0.012);
       p.x += aCorner.x * 0.011 * (1.0 + -p.z * 0.03);
       vA = aCorner.y;
+      // капли в луче фары блестят (дождь привязан к камере, так что p уже в её координатах)
+      vec3 hp = p - uHeadPosV; float al = dot(hp, uHeadDirV);
+      float rr = length(hp - uHeadDirV * al);
+      vB = uHeadI * (1.0 - smoothstep(0.3, 1.0, rr / (al * 0.3 + 0.9))) * smoothstep(1.0, 5.0, al) * max(1.0 - al / 45.0, 0.0);
       gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
     }`,
   fragmentShader: /* glsl */`
-    uniform vec3 uColor; uniform float uOpacity; varying float vA;
-    void main() { gl_FragColor = vec4(uColor, uOpacity * (1.0 - vA * 0.7)); }`,
+    uniform vec3 uColor; uniform float uOpacity; varying float vA; varying float vB;
+    void main() { gl_FragColor = vec4(uColor * (1.0 + vB * 1.6) + vec3(1.0, 0.95, 0.86) * vB * 0.6, min(1.0, (uOpacity + vB * 0.22) * (1.0 - vA * 0.7))); }`,
   transparent: true, depthWrite: false,
 });
 const rain = new THREE.Mesh(rainGeo, rainMat);
@@ -1314,10 +1321,39 @@ camera.add(rain);
 const bike = createBike(TEX);
 setLivery(settings.livery);
 scene.add(bike.root);
-const headlight = new THREE.SpotLight(0xfff0d2, 0, 90, 0.5, 0.55, 1.5);
+// прожектор фары освещает препятствия и машины; дорогу вдаль высвечивает пятно в шейдерах (U.head*)
+const headlight = new THREE.SpotLight(0xfff0d2, 0, 150, 0.52, 0.9, 1.25);
 headlight.position.set(0, 0.97, 0.75);
-headlight.target.position.set(0, -0.6, 16);
+headlight.target.position.set(0, -0.5, 30);
 bike.root.add(headlight, headlight.target);
+// луч фары в воздухе: еле заметный конус, в дождь виден сильнее
+const BEAM_LEN = 34;
+const beamGeo = new THREE.CylinderGeometry(7.5, 0.16, BEAM_LEN, 28, 1, true).rotateX(Math.PI / 2).translate(0, 0, BEAM_LEN / 2).rotateX(0.03);
+const beamMat = new THREE.ShaderMaterial({
+  uniforms: { uI: { value: 0 }, uCol: { value: new THREE.Color('#fff2dc') } },
+  vertexShader: /* glsl */`
+    varying float vT; varying vec3 vN; varying vec3 vV;
+    void main() {
+      vT = position.z / ${BEAM_LEN.toFixed(1)};
+      vec4 mv = modelViewMatrix * vec4(position, 1.0);
+      vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz);
+      gl_Position = projectionMatrix * mv;
+    }`,
+  fragmentShader: /* glsl */`
+    uniform float uI; uniform vec3 uCol; varying float vT; varying vec3 vN; varying vec3 vV;
+    void main() {
+      float f = abs(dot(normalize(vN), normalize(vV)));
+      float t = clamp(vT, 0.0, 1.0);
+      float a = uI * pow(f, 0.6) * pow(1.0 - t, 2.0) * smoothstep(0.0, 0.05, t);
+      gl_FragColor = vec4(uCol * a, 1.0);
+    }`,
+  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+});
+const beam = new THREE.Mesh(beamGeo, beamMat);
+beam.position.set(0, 0.97, 0.8);
+beam.visible = false;
+beam.renderOrder = 3;
+bike.root.add(beam);
 const blobShadow = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 2.8), new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, opacity: 0.45, depthWrite: false }));
 blobShadow.rotation.x = -Math.PI / 2;
 blobShadow.position.y = 0.03;
@@ -1381,22 +1417,24 @@ function clearEntities() {
   pickups.length = 0;
 }
 
-/* ---------- искры от собранных сфер ---------- */
+/* ---------- искры от собранных сфер ----------
+   Искры летят вместе с мотоциклом: если оставить их на месте сбора, камера через полсекунды
+   влетает в них, и они раздуваются в большие пятна на весь экран. */
 const bursts = [];
 for (let i = 0; i < 6; i++) {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(16 * 3), 3));
-  const m = new THREE.PointsMaterial({ map: glowTex, color: 0x9ff6ff, size: 0.5, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+  const m = new THREE.PointsMaterial({ map: glowTex, color: 0x9ff6ff, size: 0.34, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
   const pts = new THREE.Points(g, m);
   pts.visible = false;
   pts.frustumCulled = false;
-  scene.add(pts);
+  bike.root.add(pts);
   bursts.push({ pts, vel: new Float32Array(16 * 3), life: 0 });
 }
 let burstIx = 0;
-function burst(pos, color) {
+function burst(color) {
   const b = bursts[burstIx++ % bursts.length];
-  b.pts.position.copy(pos);
+  b.pts.position.set(0, 1.0, 1.0);
   b.pts.material.color.set(color);
   const p = b.pts.geometry.attributes.position.array;
   for (let i = 0; i < 16; i++) {
@@ -2095,18 +2133,17 @@ function updateWorld(dt, prevS, d) {
     const p = pickups[i];
     const ds = p.s - rider.s, dsPrev = p.s - prevS;
     if (play && Math.min(ds, dsPrev) < 1.6 && Math.max(ds, dsPrev) > -1.6 && Math.abs(p.x - rider.x) < 1.25) {
-      path.pos(p.s, p.x, 1.1, _pos);
       if (p.type === 'orb') {
         G.orbs++;
         rider.meter = Math.min(1, rider.meter + 0.1);
         G.combo = G.comboTimer > 0 ? G.combo + 1 : 0;
         G.comboTimer = 1.1;
         sound.pickup(G.combo);
-        burst(_pos, 0x9ff6ff);
+        burst(0x9ff6ff);
       } else {
         rider.hearts = Math.min(3, rider.hearts + 1);
         sound.heart();
-        burst(_pos, 0xff8a7e);
+        burst(0xff8a7e);
         toast(t('toastLife'));
       }
       giveMesh(p.type, p.mesh);
@@ -2223,7 +2260,11 @@ function updatePalette(dt) {
   U.heightFog.value = 1.8 + w * 0.6;
   // ночью светятся фара, катафоты, шевроны и огни машин
   const nightGlow = pal.night;
-  headlight.intensity = 150 * smooth(clamp((nightGlow - 0.25) / 0.5, 0, 1)) + w * 40;
+  const lamp = smooth(clamp((nightGlow - 0.25) / 0.5, 0, 1));
+  headlight.intensity = 340 * lamp + w * 50;
+  U.headI.value = 2.3 * lamp * (1 + w * 0.15);
+  beamMat.uniforms.uI.value = Q.post ? lamp * (0.05 + w * 0.12) : 0;
+  beam.visible = beamMat.uniforms.uI.value > 0.002;
   reflMat.emissiveIntensity = 0.3 + nightGlow * 3.5;
   signMat.emissiveIntensity = nightGlow * 0.45;
   MO.coneBand.emissiveIntensity = nightGlow * 0.8;
@@ -2273,7 +2314,14 @@ function updateSunView() {
   compMat.uniforms.uRays.value.copy(pal.sun).multiplyScalar(fade * (1 - pal.night) * (1 - weather.wet * 0.85) * 0.6);
   compMat.uniforms.uBlur.value = G.state === 'play' ? clamp((rider.speed - 26) / 30, 0, 1) * 0.045 + rider.boostLevel * 0.05 : 0;
   compMat.uniforms.uBlurC.value.set(clamp(_ndc0.x * 0.5 + 0.5, 0, 1), clamp(_ndc0.y * 0.5 + 0.5, 0, 1));
+  // фара в координатах камеры для пятна света в шейдерах
+  if (U.headI.value > 0) {
+    _hp.copy(HEAD_LOCAL).applyQuaternion(bike.root.quaternion).add(bike.root.position).applyMatrix4(camera.matrixWorldInverse);
+    U.headPosV.value.copy(_hp);
+    U.headDirV.value.copy(HEAD_AXIS).applyQuaternion(bike.root.quaternion).transformDirection(camera.matrixWorldInverse);
+  }
 }
+const _hp = new THREE.Vector3(), HEAD_LOCAL = new THREE.Vector3(0, 0.97, 0.75), HEAD_AXIS = new THREE.Vector3(0, -0.03, 1).normalize();
 
 /* Камера: обычная поза, затем dolly zoom к груди гонщика и сдвиг проекции,
    чтобы гонщик остался в той же точке экрана */
@@ -2508,4 +2556,4 @@ function jumpTo(s) {
   placeFlock(flocks[0], s + 300);
   placeFlock(flocks[1], s + 520);
 }
-window.skyRoad = { G, rider, lens, settings, Q, weather, look, pal, renderer, chunks, stats, obstacles, pickups, LANES, input, tick, jumpTo, startRun, gameOver, platform, camera, bike, renderFrame, updateSunView, sideMode, path };
+window.skyRoad = { U, beam, headlight, G, rider, lens, settings, Q, weather, look, pal, renderer, chunks, stats, obstacles, pickups, LANES, input, tick, jumpTo, startRun, gameOver, platform, camera, bike, renderFrame, updateSunView, sideMode, path };
