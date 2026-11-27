@@ -195,7 +195,8 @@
     .brand__title { font-size: clamp(30px, 6vw, 52px); }
     .brand__lede, .lens-hint { display: none; }
     .menu-foot { align-self: end; }
-    .panel { padding: 12px 14px; gap: 8px; border-radius: 20px; max-height: calc(100vh - var(--top) - var(--bottom) - 16px); overflow-y: auto; touch-action: pan-y; }
+    .panel { padding: 12px 14px; gap: 8px; border-radius: 20px; max-height: calc(100vh - var(--top) - var(--bottom) - 16px); overflow-y: auto; touch-action: pan-y; scrollbar-width: none; }
+    .panel::-webkit-scrollbar { display: none; }
     .btn { padding: 11px 20px; font-size: 17px; }
     .settings { gap: 7px; }
     .seg button { padding: 4px 6px; }

@@ -9,38 +9,50 @@ export const platform = {
   lang: '',
   rewarded: false,
   ysdk: null,
-  hooks: { adOpen() {}, adClose() {}, pause() {}, resume() {} },
+  hooks: { adOpen() {}, adClose() {}, pause() {}, resume() {}, attached() {} },
 };
 
-let playing = false;
+let playing = false, gameReady = false, readySent = false;
 const call = (fn) => { try { fn(); } catch (_) { /* площадка не ответила — игра продолжает работать */ } };
 
 export async function initPlatform() {
   const YG = window.YaGames;
   if (!YG || typeof YG.init !== 'function') return platform;
-  try {
-    // init не должен держать игру дольше 6 секунд, даже если сеть плохая
-    const ysdk = await Promise.race([YG.init(), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 6000))]);
-    platform.ysdk = ysdk;
-    platform.name = 'yandex';
-    platform.rewarded = !!(ysdk.adv && ysdk.adv.showRewardedVideo);
-    platform.lang = (ysdk.environment && ysdk.environment.i18n && ysdk.environment.i18n.lang) || '';
-    if (typeof ysdk.on === 'function') {
-      ysdk.on('game_api_pause', () => platform.hooks.pause());
-      ysdk.on('game_api_resume', () => platform.hooks.resume());
-    }
-  } catch (_) {
-    platform.ysdk = null;
-  }
+  let init;
+  try { init = Promise.resolve(YG.init()).then(attach, () => null); } catch (_) { return platform; }
+  // init не держит загрузку дольше 6 секунд; если площадка ответит позже, подключимся тогда
+  await Promise.race([init, new Promise((r) => setTimeout(r, 6000))]);
   return platform;
 }
 
+function attach(ysdk) {
+  if (!ysdk || platform.ysdk) return;
+  platform.ysdk = ysdk;
+  platform.name = 'yandex';
+  platform.rewarded = !!(ysdk.adv && ysdk.adv.showRewardedVideo);
+  platform.lang = (ysdk.environment && ysdk.environment.i18n && ysdk.environment.i18n.lang) || '';
+  if (typeof ysdk.on === 'function') {
+    ysdk.on('game_api_pause', () => platform.hooks.pause());
+    ysdk.on('game_api_resume', () => platform.hooks.resume());
+  }
+  // SDK пришёл, когда игра уже загрузилась: догоняем отметки, которые она успела поставить
+  if (gameReady) sendReady();
+  if (playing) call(() => ysdk.features.GameplayAPI?.start());
+  platform.hooks.attached();
+}
+function sendReady() {
+  const y = platform.ysdk;
+  if (!y || readySent) return;
+  readySent = true;
+  call(() => y.features.LoadingAPI?.ready());
+}
+
 /** Игра загрузилась и готова к игре: экран загрузки убран */
-platform.ready = () => { const y = platform.ysdk; if (y) call(() => y.features.LoadingAPI?.ready()); };
+platform.ready = () => { gameReady = true; sendReady(); };
 
 /** Разметка игрового процесса: start — едем, stop — пауза, меню, конец поездки, реклама */
-platform.start = () => { const y = platform.ysdk; if (y && !playing) { playing = true; call(() => y.features.GameplayAPI?.start()); } };
-platform.stop = (force = false) => { const y = platform.ysdk; if (y && (playing || force)) { playing = false; call(() => y.features.GameplayAPI?.stop()); } };
+platform.start = () => { if (playing) return; playing = true; const y = platform.ysdk; if (y) call(() => y.features.GameplayAPI?.start()); };
+platform.stop = (force = false) => { if (!playing && !force) return; playing = false; const y = platform.ysdk; if (y) call(() => y.features.GameplayAPI?.stop()); };
 
 /** Полноэкранная реклама в паузе между поездками. Как часто её показывать, решает площадка */
 platform.fullscreenAd = () => new Promise((resolve) => {

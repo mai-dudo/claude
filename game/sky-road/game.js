@@ -1922,7 +1922,7 @@ $('#reviveBtn').addEventListener('click', () => {
   platform.rewardedAd().then((ok) => { adBusy = false; if (ok && G.state === 'over') revive(); });
 });
 platform.hooks.adOpen = () => { G.adOpen = true; sound.suspend(); };
-platform.hooks.adClose = () => { G.adOpen = false; if (!document.hidden && G.state !== 'paused') sound.resume(); last = performance.now(); };
+platform.hooks.adClose = () => { G.adOpen = false; if (!document.hidden && G.state !== 'paused') sound.resume(); last = performance.now(); try { window.focus(); } catch (_) { /* фокус вернёт клик игрока */ } };
 platform.hooks.pause = () => { if (G.state === 'play') pause(); sound.suspend(); };
 platform.hooks.resume = () => { if (G.state === 'paused') platform.stop(true); else sound.resume(); last = performance.now(); };
 
@@ -1930,6 +1930,14 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) { pause(); sound.suspend(); keepAwake(false); }
   else { if (G.state !== 'paused') sound.resume(); if (G.state === 'play') keepAwake(true); last = performance.now(); }
 });
+// потеря фокуса (клик мимо игры, шторка уведомлений, другое окно): пауза и тишина, как просит площадка
+addEventListener('blur', () => { pause(); sound.suspend(); });
+addEventListener('focus', () => { if (!document.hidden && !G.adOpen && G.state !== 'paused') sound.resume(); last = performance.now(); });
+// SDK Яндекса ответил позже, чем загрузилась игра: язык площадки и без своей кнопки полного экрана
+platform.hooks.attached = () => {
+  if (platform.lang && G.state === 'menu') { setLang(platform.lang); updateHints(); updateBest(); syncSettingsUI(); lastHud.alt = -1; }
+  fsBtn.hidden = true;
+};
 addEventListener('resize', resize);
 if (window.visualViewport) visualViewport.addEventListener('resize', resize);
 addEventListener('orientationchange', () => { setTimeout(resize, 250); input.tiltNeutral = null; });
