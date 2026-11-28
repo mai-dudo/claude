@@ -1504,7 +1504,7 @@ const sound = {
 /* =====================================================================
    Ввод: клавиатура, касания, наклон, геймпад, колесо, щипок и обзор в меню
    ===================================================================== */
-const input = { keys: new Set(), touchSteer: 0, tilt: 0, tiltNeutral: null, tiltOn: false, tiltSeen: false, pad: { steer: 0, boost: false, brake: false, prevStart: false, prevA: false } };
+const input = { keys: new Set(), touchSteer: 0, touchBrake: false, tilt: 0, tiltNeutral: null, tiltOn: false, tiltSeen: false, pad: { steer: 0, boost: false, brake: false, prevStart: false, prevA: false } };
 const pointers = new Map();
 let pointerSeq = 0;
 const KEY = {
@@ -1561,6 +1561,16 @@ document.addEventListener('dblclick', (e) => e.preventDefault());
 const boostBtn = $('#boostBtn');
 boostBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); sound.init(); toggleBoost(); });
 boostBtn.addEventListener('click', (e) => e.preventDefault());
+// тормоз на сенсорном экране (кнопка видна лёжа): держишь — тормозит
+const brakeBtn = $('#brakeBtn');
+const brakeOff = () => { input.touchBrake = false; brakeBtn.classList.remove('is-on'); };
+brakeBtn.addEventListener('pointerdown', (e) => {
+  e.preventDefault(); e.stopPropagation(); sound.init();
+  try { brakeBtn.setPointerCapture(e.pointerId); } catch (_) { /* не все браузеры */ }
+  input.touchBrake = true; brakeBtn.classList.add('is-on');
+});
+for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) brakeBtn.addEventListener(ev, brakeOff);
+brakeBtn.addEventListener('click', (e) => e.preventDefault());
 
 /* Наклон: вектор «вверх» в координатах экрана по углам устройства, затем калибровка */
 function screenAngle() {
@@ -1696,7 +1706,8 @@ let zonesTimer = 0;
 function hideZonesSoon() { if (!ui.zones.hidden && !zonesTimer) zonesTimer = setTimeout(() => ui.zones.classList.add('is-gone'), 1800); }
 
 function updateHints() {
-  const key = G.padSeen ? 'hintPad' : touchFirst && settings.control === 'tilt' ? 'hintTilt' : touchFirst ? 'hintTouch' : 'hintKeys';
+  const landscape = innerWidth > innerHeight;
+  const key = G.padSeen ? 'hintPad' : touchFirst && settings.control === 'tilt' ? 'hintTilt' : touchFirst ? (landscape ? 'hintTouchLand' : 'hintTouch') : 'hintKeys';
   $('#controlsHint').innerHTML = t(key);
   $('#lensHint').textContent = t(touchFirst ? 'lensHintTouch' : 'lensHintMouse');
   $('#boostKey').textContent = t(G.padSeen ? 'keyPad' : touchFirst ? 'keyTouch' : 'keyKeys');
@@ -1750,7 +1761,7 @@ if (!hasTouch) for (const el of $$('[data-touch-only]')) el.remove();
 const docEl = document.documentElement;
 const fsBtn = $('#fsBtn');
 // на Яндекс Играх полным экраном управляет сама площадка
-if (platform.name !== 'yandex' && (document.fullscreenEnabled || document.webkitFullscreenEnabled) && (docEl.requestFullscreen || docEl.webkitRequestFullscreen)) {
+if (platform.name === 'web' && (document.fullscreenEnabled || document.webkitFullscreenEnabled) && (docEl.requestFullscreen || docEl.webkitRequestFullscreen)) {
   fsBtn.hidden = false;
   fsBtn.addEventListener('click', () => {
     const on = document.fullscreenElement || document.webkitFullscreenElement;
@@ -1782,7 +1793,10 @@ function showScreen(name) {
   const playing = name === 'play';
   ui.hud.hidden = !(playing || name === 'pause');
   boostBtn.hidden = !playing;
+  brakeBtn.hidden = !(playing && touchFirst);
+  if (!playing) brakeOff();
   if (name === 'menu') updateBest();
+  platform.setBack(name !== 'menu');
 }
 
 /* ---------- переходы между состояниями ---------- */
@@ -1804,6 +1818,7 @@ function startRun() {
   G.firstRun = false;
   keepAwake(true);
   platform.start();
+  platform.lockOrientation(true);
   if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
 }
 function pause() {
@@ -1836,6 +1851,7 @@ function toMenu() {
   sound.init();
   keepAwake(false);
   platform.stop();
+  platform.lockOrientation(false);
 }
 function gameOver() {
   G.state = 'over';
@@ -1845,7 +1861,9 @@ function gameOver() {
   const dist = rider.s - G.runStart;
   const score = Math.floor(G.score);
   const isRecord = score > best.score;
-  if (isRecord) { best.score = score; best.dist = dist; store.set('best', best); }
+  if (isRecord) { best.score = score; best.dist = dist; store.set('best', best); platform.cloudSet('best', JSON.stringify(best)); }
+  platform.haptic(isRecord ? 'record' : 'over');
+  platform.lockOrientation(false);
   $('#overRecord').hidden = !isRecord;
   $('#overTitle').textContent = t(isRecord ? 'overBest' : 'overTitle');
   $('#overSub').textContent = isRecord ? t('overSaved') : t('overRecord', { score: fmt(best.score) });
@@ -1906,11 +1924,18 @@ document.addEventListener('visibilitychange', () => {
 addEventListener('blur', () => { pause(); sound.suspend(); });
 addEventListener('focus', () => { if (!document.hidden && !G.adOpen && G.state !== 'paused') sound.resume(); last = performance.now(); });
 // SDK Яндекса ответил позже, чем загрузилась игра: язык площадки и без своей кнопки полного экрана
+// «Назад» в Telegram: в поездке — пауза, на паузе — продолжить, после аварии — в меню
+platform.hooks.back = () => {
+  if (G.state === 'play') pause();
+  else if (G.state === 'paused') resume();
+  else if (G.state === 'over') toMenu();
+};
 platform.hooks.attached = () => {
   if (platform.lang && G.state === 'menu') { setLang(platform.lang); updateHints(); updateBest(); syncSettingsUI(); lastHud.alt = -1; }
   fsBtn.hidden = true;
 };
 addEventListener('resize', resize);
+addEventListener('resize', updateHints); // подсказка зависит от того, как держат телефон
 if (window.visualViewport) visualViewport.addEventListener('resize', resize);
 addEventListener('orientationchange', () => { setTimeout(resize, 250); input.tiltNeutral = null; });
 
@@ -1920,7 +1945,7 @@ addEventListener('orientationchange', () => { setTimeout(resize, 250); input.til
 function toggleBoost() {
   if (G.state !== 'play') return;
   if (rider.boostToggle) { rider.boostToggle = false; return; }
-  if (rider.meter > 0.06) { rider.boostToggle = true; sound.whoosh(); }
+  if (rider.meter > 0.06) { rider.boostToggle = true; sound.whoosh(); platform.haptic('boost'); }
   else toast(t('toastNeedOrbs'), 'bad');
 }
 function pickType(d) {
@@ -2002,7 +2027,7 @@ function hit(ob) {
   ui.flash.classList.add('is-on');
   requestAnimationFrame(() => requestAnimationFrame(() => ui.flash.classList.remove('is-on')));
   sound.crash();
-  if (navigator.vibrate) try { navigator.vibrate(140); } catch (_) { /* нет вибро */ }
+  if (!platform.haptic('crash') && navigator.vibrate) try { navigator.vibrate(140); } catch (_) { /* нет вибро */ }
   knock(ob, 0.6);
   if (rider.hearts <= 0) gameOver();
   else toast(t(rider.hearts === 1 ? 'toastOneLife' : 'toastCareful'), 'bad');
@@ -2025,7 +2050,7 @@ function updateRider(dt) {
     const kb = (held(KEY.right) ? 1 : 0) - (held(KEY.left) ? 1 : 0);
     const tilt = settings.control === 'tilt' && hasTouch ? input.tilt : 0;
     steer = clamp(kb + input.touchSteer + input.pad.steer + tilt, -1, 1);
-    brake = held(KEY.brake) || input.pad.brake;
+    brake = held(KEY.brake) || input.pad.brake || input.touchBrake;
     boostHeld = held(KEY.boost) || input.pad.boost;
   } else if (G.state === 'menu') {
     const xt = Math.sin(G.time * 0.33) * 2.6 + Math.sin(G.time * 0.81) * 0.8;
@@ -2119,10 +2144,12 @@ function updateWorld(dt, prevS, d) {
         G.combo = G.comboTimer > 0 ? G.combo + 1 : 0;
         G.comboTimer = 1.1;
         sound.pickup(G.combo);
+        platform.haptic('orb');
         burst(0x9ff6ff);
       } else {
         rider.hearts = Math.min(3, rider.hearts + 1);
         sound.heart();
+        platform.haptic('heart');
         burst(0xff8a7e);
         toast(t('toastLife'));
       }
@@ -2260,7 +2287,9 @@ function placeBike(dt) {
   bike.root.position.set(o.px + o.rx * rider.x, o.py + o.ry * rider.x, o.pz + o.rz * rider.x);
   orient(bike.root, o, -Math.atan2(rider.vx, Math.max(rider.speed, 4)) * 0.8);
   bike.update(dt, { spin: rider.wheel, lean: rider.lean, steer: rider.steer, tuck: rider.boostLevel, brake: rider.braking && G.state === 'play', boost: rider.boostLevel, bounce: Math.sin(G.time * 13) * 0.004 * clamp(rider.speed / 30, 0, 1.5) });
-  bike.root.visible = !(rider.invuln > 0 && Math.sin(G.time * 34) > 0.3);
+  // мигает только модель: если спрятать весь root, вместе с ним пропадёт фара, число источников света
+  // изменится, и three.js пересоберёт шейдеры почти всех материалов — игра встанет на несколько секунд
+  bike.lean.visible = !(rider.invuln > 0 && Math.sin(G.time * 34) > 0.3);
   _chest.set(o.ux, o.uy, o.uz).multiplyScalar(bike.chest).add(bike.root.position);
   // свет следует за гонщиком; центр теней привязан к сетке текселей, чтобы тень не дрожала
   if (Q.shadows) {
@@ -2290,7 +2319,7 @@ function updateSunView() {
   sunScreen.on = fade > 0.01;
   sunScreen.uv.set(_sv.x * 0.5 + 0.5, _sv.y * 0.5 + 0.5);
   compMat.uniforms.uRays.value.copy(pal.sun).multiplyScalar(fade * (1 - pal.night) * (1 - weather.wet * 0.85) * 0.6);
-  compMat.uniforms.uBlur.value = G.state === 'play' ? clamp((rider.speed - 26) / 30, 0, 1) * 0.045 + rider.boostLevel * 0.05 : 0;
+  compMat.uniforms.uBlur.value = G.state === 'play' && Q.blurN > 1 ? clamp((rider.speed - 26) / 30, 0, 1) * 0.045 + rider.boostLevel * 0.05 : 0;
   compMat.uniforms.uBlurC.value.set(clamp(_ndc0.x * 0.5 + 0.5, 0, 1), clamp(_ndc0.y * 0.5 + 0.5, 0, 1));
   // фара в координатах камеры для пятна света в шейдерах
   if (U.headI.value > 0) {
@@ -2470,9 +2499,9 @@ function tick(raw, noRender = false) {
           else if (Q.drops < 5) {
             Q.drops++;
             if (Q.rays) Q.rays = false;
-            else if (Q.blurN > 1) { Q.blurN = 1; compMat.defines.BLUR_N = 1; compMat.needsUpdate = true; }
+            else if (Q.blurN > 1) Q.blurN = 1; // размытие гасим униформой: смена define пересобрала бы шейдер посреди поездки
             else if (Q.bloom) Q.bloom = false;
-            else if (Q.shadows) { Q.shadows = false; applyShadows(); markAllMaterials(); }
+            else if (Q.shadows && Q.shadowEvery < 6) { Q.shadowEvery = 6; if (Q.shadowSize > 512) { Q.shadowSize = 512; applyShadows(); } }
             else Q.grassDist *= 0.6;
             perf.cool = 10;
           }
@@ -2500,6 +2529,10 @@ resize();
 syncSettingsUI();
 updateHints();
 showScreen('menu');
+// рекорд из облака Telegram, если на другом устройстве он больше
+platform.cloudGet('best').then((v) => {
+  try { const c = v && JSON.parse(v); if (c && c.score > best.score) { Object.assign(best, { score: c.score, dist: c.dist || 0 }); store.set('best', best); if (G.state === 'menu') updateBest(); } } catch (_) { /* в облаке мусор — оставляем свой */ }
+});
 placeBike(0);
 updateCamera(0.016);
 updateEnv(0, true);
@@ -2508,11 +2541,15 @@ if (settings.control === 'tilt' && hasTouch) {
   if (typeof (window.DeviceOrientationEvent || {}).requestPermission !== 'function') enableTilt();
 }
 // все шейдеры собираем заранее и параллельно, заодно греем запасы препятствий: в поездке не будет подвисаний
-const warm = Object.keys(MAKERS).map((type) => { const m = takeMesh(type); m.position.copy(bike.root.position); m.position.y -= 60; return [type, m]; });
-rain.visible = true;
+// препятствия и находки ставим на дорогу впереди, в кадр и в зону теней: так соберутся и их варианты для карты теней
+const warm = Object.keys(MAKERS).map((type, k) => { const m = takeMesh(type); path.pos(rider.s + 14 + k * 5, LANES[k % 3], 0, m.position); return [type, m]; });
+const warmShow = [rain, streaks, bike.flame, ...bursts.map((b) => b.pts)];
+for (const o of warmShow) o.visible = true;
 (renderer.compileAsync ? renderer.compileAsync(scene, camera) : Promise.resolve()).catch(() => {}).then(() => {
+  // один прогревочный кадр за экраном загрузки: compileAsync не собирает шейдеры теней и всё, что включается по ходу
+  try { renderer.shadowMap.needsUpdate = true; renderFrame(); } catch (_) { /* не страшно: соберётся в поездке */ }
   for (const [type, m] of warm) giveMesh(type, m);
-  rain.visible = false;
+  for (const o of warmShow) o.visible = false;
   if (CAPTURE) { $('#loading').hidden = true; window.skyRoadReady = true; return; }
   requestAnimationFrame((now) => {
     last = now;

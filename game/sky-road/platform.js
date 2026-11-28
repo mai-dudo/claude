@@ -1,6 +1,9 @@
-/* Связь с площадкой. На Яндекс Играх подключается их SDK (скрипт /sdk.js
-   добавляет сборка scripts/build-yandex.mjs); на обычном сайте всё это
-   спокойно ничего не делает, и игра работает как раньше. */
+/* Связь с площадкой.
+   - Telegram Mini App: игру открывают из бота, Telegram добавляет к адресу #tgWebAppData=…
+     (для надёжности в адресе мини-приложения стоит ещё ?tg=1). Тогда подгружаем telegram-web-app.js:
+     полный экран, запрет закрытия свайпом, вибрация, кнопка «Назад», рекорд в облаке Telegram.
+   - Яндекс Игры: их SDK подключает сборка scripts/build-yandex.mjs (скрипт /sdk.js).
+   На обычном сайте всё это ничего не делает, и игра работает как раньше. */
 
 export const LEADERBOARD = 'score'; // техническое название таблицы рекордов в Консоли Яндекс Игр
 
@@ -9,13 +12,54 @@ export const platform = {
   lang: '',
   rewarded: false,
   ysdk: null,
-  hooks: { adOpen() {}, adClose() {}, pause() {}, resume() {}, attached() {} },
+  tg: null,
+  hooks: { adOpen() {}, adClose() {}, pause() {}, resume() {}, attached() {}, back() {} },
 };
 
 let playing = false, gameReady = false, readySent = false;
 const call = (fn) => { try { fn(); } catch (_) { /* площадка не ответила — игра продолжает работать */ } };
 
+const TG_SCRIPT = 'https://telegram.org/js/telegram-web-app.js';
+const inTelegram = () => /tgWebApp(Data|Version|Platform)=/.test(location.hash) || /[?&]tg(=|&|$)/.test(location.search);
+const tgAt = (v) => { try { return !!platform.tg && platform.tg.isVersionAtLeast(v); } catch (_) { return false; } };
+
+function loadScript(src, ms) {
+  return new Promise((resolve) => {
+    const el = document.createElement('script');
+    const timer = setTimeout(() => resolve(false), ms);
+    el.src = src; el.async = true;
+    el.onload = () => { clearTimeout(timer); resolve(true); };
+    el.onerror = () => { clearTimeout(timer); resolve(false); };
+    document.head.appendChild(el);
+  });
+}
+
+async function initTelegram() {
+  if (!(window.Telegram && window.Telegram.WebApp)) await loadScript(TG_SCRIPT, 6000);
+  const tg = window.Telegram && window.Telegram.WebApp;
+  if (!tg) return false;
+  platform.tg = tg;
+  platform.name = 'telegram';
+  platform.lang = (tg.initDataUnsafe && tg.initDataUnsafe.user && tg.initDataUnsafe.user.language_code) || '';
+  document.documentElement.classList.add('tg');
+  call(() => tg.ready());
+  call(() => tg.expand());
+  // свайп вниз по игре не должен сворачивать мини-приложение: руль и ускорение — это свайпы
+  if (tgAt('7.7')) call(() => tg.disableVerticalSwipes());
+  if (tgAt('6.1')) { call(() => tg.setHeaderColor('#1b1640')); call(() => tg.setBackgroundColor('#1b1640')); }
+  if (tgAt('7.10')) call(() => tg.setBottomBarColor('#1b1640'));
+  // на телефоне — во весь экран, без шапки Telegram
+  if (/^(android|ios)$/.test(tg.platform || '') && tgAt('8.0')) call(() => tg.requestFullscreen());
+  if (tgAt('8.0')) {
+    tg.onEvent('deactivated', () => platform.hooks.pause());
+    tg.onEvent('activated', () => platform.hooks.resume());
+  }
+  if (tgAt('6.1')) tg.BackButton.onClick(() => platform.hooks.back());
+  return true;
+}
+
 export async function initPlatform() {
+  if (inTelegram() && await initTelegram()) return platform;
   const YG = window.YaGames;
   if (!YG || typeof YG.init !== 'function') return platform;
   let init;
@@ -86,3 +130,35 @@ platform.submitScore = async (score) => {
     if (await y.isAvailableMethod('leaderboards.setScore')) await y.leaderboards.setScore(LEADERBOARD, Math.max(0, Math.floor(score)));
   } catch (_) { /* таблицы нет или игрок не вошёл — это нормально */ }
 };
+
+/* ---------- Telegram: вибрация, ориентация, кнопка «Назад», облако ---------- */
+
+/** Короткая вибрация через Telegram. Возвращает false, если Telegram её не умеет — тогда игра вибрирует сама */
+platform.haptic = (kind) => {
+  const h = platform.tg && tgAt('6.1') && platform.tg.HapticFeedback;
+  if (!h) return false;
+  call(() => {
+    if (kind === 'crash') h.impactOccurred('heavy');
+    else if (kind === 'boost') h.impactOccurred('medium');
+    else if (kind === 'orb') h.selectionChanged();
+    else if (kind === 'over') h.notificationOccurred('error');
+    else if (kind === 'record') h.notificationOccurred('success');
+    else h.impactOccurred('light');
+  });
+  return true;
+};
+
+/** Во время поездки экран не переворачивается, даже если телефон наклонили */
+platform.lockOrientation = (on) => { const tg = platform.tg; if (tg && tgAt('8.0')) call(() => (on ? tg.lockOrientation() : tg.unlockOrientation())); };
+
+/** Кнопка «Назад» в шапке Telegram: в меню её нет, тогда Telegram показывает «Закрыть» */
+platform.setBack = (visible) => { const tg = platform.tg; if (tg && tgAt('6.1')) call(() => (visible ? tg.BackButton.show() : tg.BackButton.hide())); };
+
+/** Облачное хранилище Telegram: рекорд виден на всех устройствах игрока */
+platform.cloudGet = (key) => new Promise((resolve) => {
+  const cs = platform.tg && tgAt('6.9') && platform.tg.CloudStorage;
+  if (!cs) { resolve(null); return; }
+  setTimeout(() => resolve(null), 5000); // облако не ответило — играем с рекордом с устройства
+  try { cs.getItem(key, (err, value) => resolve(err ? null : value || null)); } catch (_) { resolve(null); }
+});
+platform.cloudSet = (key, value) => { const cs = platform.tg && tgAt('6.9') && platform.tg.CloudStorage; if (cs) call(() => cs.setItem(key, value)); };
