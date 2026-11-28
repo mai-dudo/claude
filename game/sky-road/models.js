@@ -607,16 +607,26 @@ export function makeGrassGeo(seed = 5) {
   return g;
 }
 
-export function makeFlowerGeo() {
+/* Одуванчики: жёлтый цветок и белая пушистая головка на тонком стебле.
+   Крупнее настоящих, чтобы читались с мотоцикла. Цвет из вершин, без текстур */
+export function makeDandelionGeo(kind = 'bloom') {
   const kit = new Kit(true);
-  const stem = new THREE.Color(0.35, 0.55, 0.22), head = new THREE.Color(1, 1, 1), eye = new THREE.Color(1.0, 0.85, 0.3);
-  kit.addMatrix('f', new THREE.CylinderGeometry(0.006, 0.008, 0.32, 4).translate(0, 0.16, 0), new THREE.Matrix4(), stem);
-  for (let i = 0; i < 5; i++) {
-    const a = (i / 5) * TAU;
-    kit.addMatrix('f', new THREE.SphereGeometry(1, 6, 4), new THREE.Matrix4().compose(V(Math.cos(a) * 0.03, 0.33, Math.sin(a) * 0.03), new THREE.Quaternion(), V(0.028, 0.008, 0.028)), head);
+  const stem = new THREE.Color(0.32, 0.5, 0.19);
+  const puff = kind === 'puff', h = puff ? 0.5 : 0.42;
+  kit.addMatrix('d', new THREE.CylinderGeometry(0.007, 0.011, h, 4).translate(0, h / 2, 0), new THREE.Matrix4(), stem);
+  // два зубчатых листа у земли
+  for (const a of [0.4, 2.6, 4.4]) {
+    const leaf = new THREE.PlaneGeometry(0.05, 0.24).translate(0, 0.12, 0);
+    kit.addMatrix('d', leaf, new THREE.Matrix4().compose(V(0, 0.01, 0), new THREE.Quaternion().setFromEuler(new THREE.Euler(-1.15, a, 0, 'YXZ')), V(1, 1, 1)), new THREE.Color(0.28, 0.46, 0.16));
   }
-  kit.addMatrix('f', new THREE.SphereGeometry(1, 6, 4), new THREE.Matrix4().compose(V(0, 0.335, 0), new THREE.Quaternion(), V(0.014, 0.01, 0.014)), eye);
-  return kit.geometry('f');
+  if (puff) {
+    kit.addMatrix('d', new THREE.IcosahedronGeometry(1, 1), new THREE.Matrix4().compose(V(0, h + 0.05, 0), new THREE.Quaternion(), V(0.068, 0.064, 0.068)), new THREE.Color(0.97, 0.97, 0.95));
+  } else {
+    const tilt = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.35, 0, 0));
+    kit.addMatrix('d', new THREE.CylinderGeometry(1, 0.62, 1, 9), new THREE.Matrix4().compose(V(0, h + 0.008, 0.01), tilt, V(0.07, 0.014, 0.07)), new THREE.Color(1.0, 0.82, 0.13));
+    kit.addMatrix('d', new THREE.SphereGeometry(1, 7, 3), new THREE.Matrix4().compose(V(0, h + 0.016, 0.012), tilt, V(0.048, 0.024, 0.048)), new THREE.Color(1.0, 0.74, 0.06));
+  }
+  return kit.geometry('d');
 }
 
 export function makeBoulderGeo(seed = 2) {
@@ -748,4 +758,117 @@ export function makeMassifGeo(seed, N = 80) {
   geo.computeVertexNormals();
   geo.computeBoundingSphere();
   return geo;
+}
+
+/* =====================================================================
+   Замок на скале над облаками: круглые башни с конусными крышами, зубчатые стены,
+   дворец со скатной крышей, тонкий шпиль с флагом. Три части: камень, крыши, окна
+   ===================================================================== */
+export function makeCastle(seed = 7) {
+  const R = mulberry32(seed);
+  const kit = new Kit(true);
+  const stone = () => new THREE.Color('#cdc5b7').multiplyScalar(0.9 + R() * 0.16);
+  const slate = () => new THREE.Color('#465069').multiplyScalar(0.88 + R() * 0.22);
+  const dark = new THREE.Color('#3a3432'), flagCol = new THREE.Color('#c63a31'), grass = new THREE.Color('#71904a');
+  const Q = (ry) => new THREE.Quaternion().setFromEuler(new THREE.Euler(0, ry, 0));
+  const M = (x, y, z, ry = 0, sx = 1, sy = 1, sz = 1) => new THREE.Matrix4().compose(V(x, y, z), Q(ry), V(sx, sy, sz));
+  const win = (x, y, z, ry, w = 0.8, hh = 1.8) => kit.addMatrix('glow', new THREE.BoxGeometry(w, hh, 0.24), M(x, y, z, ry));
+  const flag = (x, y, z, ry) => {
+    kit.addMatrix('roof', new THREE.CylinderGeometry(0.09, 0.09, 4.2, 4), M(x, y + 2.1, z), dark);
+    kit.addMatrix('roof', new THREE.BoxGeometry(2.8, 1.6, 0.08), M(x + Math.cos(ry) * 1.4, y + 3.3, z - Math.sin(ry) * 1.4, ry), flagCol);
+  };
+  const merlons = (x0, z0, x1, z1, y, t) => {
+    const L = Math.hypot(x1 - x0, z1 - z0), n = Math.floor(L / 2.3), ry = -Math.atan2(z1 - z0, x1 - x0);
+    for (let k = 0; k < n; k++) {
+      const f = (k + 0.5) / n;
+      kit.addMatrix('stone', new THREE.BoxGeometry(1.15, 1.3, t), M(x0 + (x1 - x0) * f, y + 0.65, z0 + (z1 - z0) * f, ry), stone());
+    }
+  };
+  const tower = (x, z, r, h, roofH, { flagged = false, windows = 3 } = {}) => {
+    kit.addMatrix('stone', new THREE.CylinderGeometry(r, r * 1.07, h, 18, 1, true), M(x, h / 2, z), stone());
+    kit.addMatrix('stone', new THREE.CylinderGeometry(r + 0.6, r, 1.7, 18), M(x, h - 0.5, z), stone());
+    kit.addMatrix('roof', new THREE.ConeGeometry(r + 1, roofH, 18), M(x, h + 0.35 + roofH / 2, z), slate());
+    if (flagged) flag(x, h + roofH - 0.3, z, R() * TAU);
+    for (let i = 0; i < windows; i++) {
+      const a = R() * TAU, wy = h * (0.38 + 0.45 * (i + R() * 0.6) / windows);
+      win(x + Math.cos(a) * r, wy, z + Math.sin(a) * r, Math.PI / 2 - a);
+    }
+  };
+  const block = (x, z, w, d, h, ry, roofH) => {
+    kit.addMatrix('stone', new THREE.BoxGeometry(w, h, d), M(x, h / 2, z, ry), stone());
+    const sh = new THREE.Shape([new THREE.Vector2(-d / 2 - 0.6, 0), new THREE.Vector2(d / 2 + 0.6, 0), new THREE.Vector2(0, roofH)]);
+    const roof = new THREE.ExtrudeGeometry(sh, { depth: w + 0.8, bevelEnabled: false }).translate(0, 0, -(w + 0.8) / 2).rotateY(Math.PI / 2);
+    kit.addMatrix('roof', roof, M(x, h, z, ry), slate());
+    // окна рядами по длинным сторонам
+    const cos = Math.cos(ry), sin = Math.sin(ry);
+    for (let row = 0; row < Math.floor(h / 6.5); row++) {
+      for (let k = 0, n = Math.floor(w / 4.2); k < n; k++) {
+        const u = -w / 2 + (k + 0.5) * (w / n), wy = 3.6 + row * 6.2;
+        for (const sd of [-1, 1]) win(x + u * cos + sd * (d / 2) * sin, wy, z - u * sin + sd * (d / 2) * cos, ry);
+      }
+    }
+  };
+
+  // площадка с травой на вершине скалы
+  kit.addMatrix('stone', new THREE.CylinderGeometry(47, 48, 2, 28), M(0, -1, 0), grass);
+  // крепостная стена: башни по эллипсу, между ними зубчатые стены
+  const N = 7, ring = [];
+  for (let i = 0; i < N; i++) {
+    const a = (i / N) * TAU + 0.3 + (R() - 0.5) * 0.25;
+    ring.push([Math.cos(a) * 35, Math.sin(a) * 27]);
+  }
+  for (let i = 0; i < N; i++) {
+    const [x0, z0] = ring[i], [x1, z1] = ring[(i + 1) % N];
+    const L = Math.hypot(x1 - x0, z1 - z0), ry = -Math.atan2(z1 - z0, x1 - x0);
+    kit.addMatrix('stone', new THREE.BoxGeometry(L, 13, 2.4), M((x0 + x1) / 2, 6.5, (z0 + z1) / 2, ry), stone());
+    merlons(x0, z0, x1, z1, 13, 2.4);
+    tower(x0, z0, 4.6 + R() * 1.1, 19 + R() * 5, 10 + R() * 3, { windows: 2 });
+  }
+  // ворота спереди (к дороге смотрит сторона -z): две башенки и тёмная арка
+  const gz = -27.5;
+  tower(-5.2, gz, 3.1, 16, 8, { windows: 1 }); tower(5.2, gz, 3.1, 16, 8, { windows: 1 });
+  kit.addMatrix('stone', new THREE.BoxGeometry(7.4, 14, 3), M(0, 7, gz), stone());
+  kit.addMatrix('glow', new THREE.BoxGeometry(3.6, 6.2, 3.2), M(0, 3.1, gz));
+  // дворец и его башни
+  block(0, 9, 32, 17, 22, 0, 11);
+  tower(-16.5, 0.5, 6.2, 32, 15, { flagged: true, windows: 4 });
+  tower(16.5, 0.5, 6.2, 32, 15, { flagged: true, windows: 4 });
+  tower(-14, 17.5, 2.2, 30, 8, { windows: 2 });
+  tower(14, 17.5, 2.2, 30, 8, { windows: 2 });
+  tower(0, 18.5, 3.1, 46, 14, { flagged: true, windows: 5 });
+  // хозяйственные постройки во дворе
+  block(-17, -12, 13, 9, 14, 0.5, 6);
+  block(18, -10, 12, 9, 13, -0.45, 6);
+
+  // камень темнее у земли и светлее к верху
+  const out = { stone: kit.geometry('stone'), roof: kit.geometry('roof'), glow: kit.geometry('glow') };
+  const pos = out.stone.attributes.position, col = out.stone.attributes.color;
+  for (let i = 0; i < pos.count; i++) {
+    const k = 0.74 + 0.32 * smooth(clamp(pos.getY(i) / 18, 0, 1));
+    col.setXYZ(i, col.getX(i) * k, col.getY(i) * k, col.getZ(i) * k);
+  }
+  return out;
+}
+
+/** Скала под замок: верх в y = 0, низ в y = -1, масштабируется по высоте */
+export function makePedestalGeo(seed = 3) {
+  const R = mulberry32(seed);
+  const g = new THREE.CylinderGeometry(1, 1.28, 1, 16, 10, true).translate(0, -0.5, 0);
+  const pos = g.attributes.position, colA = [];
+  const top = new THREE.Color('#9c8474'), mid = new THREE.Color('#86695f'), low = new THREE.Color('#6d6483'), moss = new THREE.Color('#6d8a46');
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    const k = hash(Math.round(x * 100) * 0.37 + Math.round(y * 100) * 1.71 + Math.round(z * 100) * 2.93 + seed * 13);
+    const edge = y > -0.02;
+    const j = edge ? 1 : 0.86 + k * 0.28;
+    pos.setXYZ(i, x * j, y + (!edge && y > -0.98 ? (k - 0.5) * 0.04 : 0), z * j);
+    const f = -y;
+    const c = f < 0.08 ? moss.clone() : f < 0.45 ? top.clone().lerp(mid, (f - 0.08) / 0.37) : mid.clone().lerp(low, (f - 0.45) / 0.55);
+    c.multiplyScalar(0.9 + k * 0.2);
+    colA.push(c.r, c.g, c.b);
+  }
+  g.setAttribute('color', new THREE.Float32BufferAttribute(colA, 3));
+  g.computeVertexNormals();
+  void R;
+  return g;
 }

@@ -2,7 +2,7 @@ import * as THREE from './three.module.min.js';
 import { TAU, clamp, lerp, damp, smooth, rr, pick, hash, mulberry32, vnoise, canvasTexture, radialTexture } from './util.js';
 import {
   createBike, setLivery, LIVERIES, M as BM, MO, makeCones, makeBarrier, makeRock, makeLog, makeCar, makeOrb, makeHeart,
-  makeGrassGeo, makeFlowerGeo, makePineGeo, makeBroadleafGeo, makeBoulderGeo, makeMassifGeo,
+  makeGrassGeo, makeDandelionGeo, makePineGeo, makeBroadleafGeo, makeBoulderGeo, makeMassifGeo, makeCastle, makePedestalGeo,
 } from './models.js';
 import { bakeTextures } from './texgen.js';
 import { patch } from './shaders.js';
@@ -78,9 +78,9 @@ const MAX_SAMPLES = renderer.capabilities.maxSamples || 0;
 
 const DPR = window.devicePixelRatio || 1;
 const PRESETS = {
-  high: { pr: Math.min(DPR, 2), samples: 4, shadows: true, shadowSize: 2048, soft: true, bloom: true, post: true, rays: true, raysN: 32, blurN: 9, grass: 1000, grassDist: 300, trees: 90, leafy: 40, flowers: 70, rocks: 18, seaSeg: 160, puffs: 46, massifN: 88, texSize: 512, shadowEvery: 1, terrainShadow: false },
-  medium: { pr: Math.min(DPR, 1.5), samples: 0, shadows: true, shadowSize: 1024, soft: false, bloom: true, post: true, rays: true, raysN: 20, blurN: 5, grass: 450, grassDist: 190, trees: 50, leafy: 20, flowers: 30, rocks: 12, seaSeg: 96, puffs: 32, massifN: 64, texSize: 512, shadowEvery: 2, terrainShadow: false },
-  low: { pr: Math.min(DPR, 1), samples: 0, shadows: false, shadowSize: 512, soft: false, bloom: false, post: false, rays: false, raysN: 12, blurN: 1, grass: 170, grassDist: 130, trees: 32, leafy: 10, flowers: 0, rocks: 8, seaSeg: 72, puffs: 20, massifN: 44, texSize: 256, shadowEvery: 1, terrainShadow: false },
+  high: { pr: Math.min(DPR, 2), samples: 4, shadows: true, shadowSize: 2048, soft: true, bloom: true, post: true, rays: true, raysN: 32, blurN: 9, grass: 1000, grassDist: 300, trees: 90, leafy: 40, flowers: 380, rocks: 18, seaSeg: 160, puffs: 46, massifN: 88, texSize: 512, shadowEvery: 1, terrainShadow: false },
+  medium: { pr: Math.min(DPR, 1.5), samples: 0, shadows: true, shadowSize: 1024, soft: false, bloom: true, post: true, rays: true, raysN: 20, blurN: 5, grass: 450, grassDist: 190, trees: 50, leafy: 20, flowers: 190, rocks: 12, seaSeg: 96, puffs: 32, massifN: 64, texSize: 512, shadowEvery: 2, terrainShadow: false },
+  low: { pr: Math.min(DPR, 1), samples: 0, shadows: false, shadowSize: 512, soft: false, bloom: false, post: false, rays: false, raysN: 12, blurN: 1, grass: 170, grassDist: 130, trees: 32, leafy: 10, flowers: 80, rocks: 8, seaSeg: 72, puffs: 20, massifN: 44, texSize: 256, shadowEvery: 1, terrainShadow: false },
 };
 const Q = { drops: 0 };
 function configureQuality() {
@@ -718,7 +718,7 @@ const treeMat = enhance(new THREE.MeshLambertMaterial({ vertexColors: true }), {
 const leafMat = enhance(new THREE.MeshLambertMaterial({ vertexColors: true }), { wind: 0.006, trans: true });
 const boulderMat = enhance(new THREE.MeshLambertMaterial({ vertexColors: true }));
 const grassGeo = makeGrassGeo(5);
-const flowerGeo = makeFlowerGeo();
+const bloomGeo = makeDandelionGeo('bloom'), puffGeo = makeDandelionGeo('puff');
 const pineGeo = makePineGeo(1);
 const leafGeo = makeBroadleafGeo(4);
 const boulderGeo = makeBoulderGeo(2);
@@ -985,13 +985,14 @@ function buildChunk(k) {
         const v = (0.85 + R() * 0.35) * 2.2;
         c.setRGB(tmpCol[0] * 0.15 * v, tmpCol[1] * 0.25 * v, tmpCol[2] * 0.05 * v);
       });
-    ch.flowers = scatter(flowerGeo, flowerMat, Q.flowers, FLOWER_COLS,
-      (g, ny) => ny > 0.8 && g > 0.7 && R() < 0.8,
-      (m, c) => {
-        const s = 0.8 + R() * 0.5;
-        m.compose(_pp.set(tmpPos[0], tmpPos[1], tmpPos[2]), tiltTo(0.3), _sc.set(s, s, s));
-        c.copy(FLOWER_COLORS[(R() * FLOWER_COLORS.length) | 0]);
-      });
+    // луг одуванчиков: жёлтые цветки и белые пушистые головки
+    const dandelion = (m, c) => {
+      const s = 1.35 + R() * 0.75, v = 0.9 + R() * 0.18;
+      m.compose(_pp.set(tmpPos[0], tmpPos[1] - 0.02, tmpPos[2]), tiltTo(0.3), _sc.set(s, s * (0.85 + R() * 0.35), s));
+      c.setRGB(v, v, v * 0.97);
+    };
+    ch.flowers = scatter(bloomGeo, flowerMat, Q.flowers, FLOWER_COLS, (g, ny) => ny > 0.76 && g > 0.55 && R() < 0.85, dandelion);
+    ch.seedheads = scatter(puffGeo, flowerMat, Math.round(Q.flowers * 0.5), FLOWER_COLS, (g, ny) => ny > 0.76 && g > 0.55 && R() < 0.85, dandelion);
     const forest = (wx, wz) => vnoise(wx * 0.012 + 3, wz * 0.012 + 7);
     ch.trees = scatter(pineGeo, treeMat, Q.trees, TREE_COLS,
       (g, ny, wy, wx, wz) => ny > 0.74 && wy < TREE_Y + vnoise(wx * 0.02, wz * 0.02) * 30 && wy > 55 && forest(wx, wz) > 0.4 + R() * 0.22,
@@ -1057,6 +1058,7 @@ function updateChunks(s, force = false) {
     const d = Math.max(0, ch.s0 - s, s - (ch.s0 + CHUNK_LEN));
     if (ch.grass) ch.grass.visible = d < Q.grassDist;
     if (ch.flowers) ch.flowers.visible = d < Q.grassDist * 0.7;
+    if (ch.seedheads) ch.seedheads.visible = d < Q.grassDist * 0.7;
     if (ch.trees) ch.trees.visible = d < 820;
     if (ch.leafy) ch.leafy.visible = d < 700;
   }
@@ -1123,6 +1125,46 @@ const spireGeos = [0, 1, 2, 3].map((v) => {
   g.computeVertexNormals();
   return g;
 });
+/* Замок на скале над облаками: появляется в стороне от дороги примерно раз в два-три километра */
+const castleParts = makeCastle(7);
+const pedestalGeo = makePedestalGeo(3);
+const castleStoneMat = enhance(new THREE.MeshLambertMaterial({ vertexColors: true }), { lamp: false, fogScale: 0.55 });
+const castleRoofMat = enhance(new THREE.MeshLambertMaterial({ vertexColors: true }), { lamp: false, fogScale: 0.55, mist: false });
+const castleGlowMat = enhance(new THREE.MeshLambertMaterial({ color: 0x000000, emissive: '#ffc977', emissiveIntensity: 0.2 }), { lamp: false, fogScale: 0.55, mist: false });
+const castles = [];
+const _road = new THREE.Vector3(), CASTLE_SCALE = 1.3;
+function placeCastle(o, s0, s1) {
+  for (let tries = 0; tries < 12; tries++) {
+    // ставим со стороны обрыва: со стороны склона замок закроет гора
+    const s = rr(s0, s1), mP = sideMode(s, 1), mN = sideMode(s, -1);
+    if (Math.min(mP, mN) > -0.15) continue;
+    const side = mP < mN ? 1 : -1, lat = side * rr(210, 340);
+    path.flatPos(s, lat, _p);
+    if (path.nearRoad(_p.x, _p.z, s, 190, 700, 12)) continue;
+    path.flatPos(s, 0, _road);
+    const top = _road.y + rr(4, 30);
+    o.group.position.set(_p.x, top, _p.z);
+    o.group.scale.setScalar(CASTLE_SCALE);
+    // ворота смотрят на дорогу
+    o.group.rotation.y = Math.atan2(_p.x - _road.x, _p.z - _road.z) + rr(-0.35, 0.35);
+    o.pedestal.scale.set(49, (top - (CLOUD_Y - 30)) / CASTLE_SCALE, 49);
+    o.s = s;
+    o.group.visible = true;
+    return;
+  }
+  o.s = s1; o.group.visible = false;
+}
+function initCastles(s) {
+  for (let i = 0; i < 2; i++) {
+    const group = new THREE.Group();
+    const pedestal = new THREE.Mesh(pedestalGeo, spireMat);
+    group.add(pedestal, new THREE.Mesh(castleParts.stone, castleStoneMat), new THREE.Mesh(castleParts.roof, castleRoofMat), new THREE.Mesh(castleParts.glow, castleGlowMat));
+    scene.add(group);
+    const o = { group, pedestal, s: 0 };
+    placeCastle(o, i === 0 ? s + 420 : s + 1900, i === 0 ? s + 700 : s + 2900);
+    castles.push(o);
+  }
+}
 const spires = [];
 function placeSpire(o, s0, s1) {
   for (let tries = 0; tries < 8; tries++) {
@@ -1243,7 +1285,7 @@ const moteGeo = new THREE.BufferGeometry();
 moteGeo.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(MOTES * 3), 3));
 moteGeo.setAttribute('aSeed', new THREE.Float32BufferAttribute(Float32Array.from({ length: MOTES * 3 }, () => Math.random()), 3));
 const moteMat = new THREE.ShaderMaterial({
-  uniforms: { uTime: U.time, uSpeed: { value: 0 }, uColor: { value: pal.moteCol }, uOpacity: { value: 0.5 }, uScale: { value: 300 } },
+  uniforms: { uTime: U.time, uSpeed: { value: 0 }, uColor: { value: pal.moteCol }, uOpacity: { value: 0.5 }, uScale: { value: 300 }, uSeed: { value: 1 } },
   vertexShader: /* glsl */`
     attribute vec3 aSeed; uniform float uTime, uSpeed, uScale; varying float vTw;
     void main() {
@@ -1257,10 +1299,15 @@ const moteMat = new THREE.ShaderMaterial({
       vTw = 0.55 + 0.45 * sin(uTime * 3.0 + aSeed.y * 40.0);
     }`,
   fragmentShader: /* glsl */`
-    uniform vec3 uColor; uniform float uOpacity; varying float vTw;
+    uniform vec3 uColor; uniform float uOpacity, uSeed; varying float vTw;
     void main() {
-      float d = length(gl_PointCoord - 0.5);
-      float a = smoothstep(0.5, 0.0, d) * uOpacity * vTw;
+      // днём — пушинки одуванчика (лучики вокруг семечка), ночью — светлячки
+      vec2 q = gl_PointCoord - 0.5;
+      float d = length(q);
+      float glow = smoothstep(0.5, 0.0, d);
+      float rays = pow(abs(cos(atan(q.y, q.x) * 4.0)), 8.0);
+      float fluff = smoothstep(0.5, 0.1, d) * (0.25 + 0.75 * rays) + smoothstep(0.1, 0.0, d);
+      float a = mix(glow * vTw, fluff * (0.75 + 0.25 * vTw), uSeed) * uOpacity;
       gl_FragColor = vec4(uColor * a * 2.0, a);
     }`,
   transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
@@ -2197,6 +2244,7 @@ function updateScenery() {
     p.sp.material.color.copy(pal.cloudLit);
   }
   for (const o of spires) if (o.s < rider.s - 160) placeSpire(o, rider.s + 900, rider.s + 1500);
+  for (const o of castles) if (o.s < rider.s - 300) placeCastle(o, rider.s + 1700, rider.s + 3200);
   for (const o of mountains) if (o.s < rider.s - o.rad - 700) placeMountain(o, rider.s + 2200, rider.s + 3600);
   sky.position.copy(camera.position);
   const cell = sea.userData.cell;
@@ -2272,11 +2320,13 @@ function updatePalette(dt) {
   U.headI.value = 2.3 * lamp * (1 + w * 0.15);
   reflMat.emissiveIntensity = 0.3 + nightGlow * 3.5;
   signMat.emissiveIntensity = nightGlow * 0.45;
+  castleGlowMat.emissiveIntensity = 0.12 + 3.2 * smooth(clamp((nightGlow - 0.15) / 0.6, 0, 1));
   MO.coneBand.emissiveIntensity = nightGlow * 0.8;
   MO.carHead.emissiveIntensity = 1 + nightGlow * 3;
   MO.carTail.emissiveIntensity = 2 + nightGlow * 2.5;
   MO.beacon.emissiveIntensity = Math.sin(G.time * 7) > -0.1 ? 3 + nightGlow * 4 : 0.2;
   moteMat.uniforms.uOpacity.value = pal.motes * 0.6;
+  moteMat.uniforms.uSeed.value = 1 - smooth(clamp(nightGlow / 0.7, 0, 1));
   rainMat.uniforms.uOpacity.value = w * 0.42;
   rain.visible = w > 0.02;
 }
@@ -2522,6 +2572,7 @@ updatePalette(0);
 updateChunks(rider.s, true);
 initMountains(rider.s);
 initSpires(rider.s);
+initCastles(rider.s);
 initPuffs(rider.s);
 placeFlock(flocks[0], rider.s + 300);
 placeFlock(flocks[1], rider.s + 520);
@@ -2543,13 +2594,14 @@ if (settings.control === 'tilt' && hasTouch) {
 // все шейдеры собираем заранее и параллельно, заодно греем запасы препятствий: в поездке не будет подвисаний
 // препятствия и находки ставим на дорогу впереди, в кадр и в зону теней: так соберутся и их варианты для карты теней
 const warm = Object.keys(MAKERS).map((type, k) => { const m = takeMesh(type); path.pos(rider.s + 14 + k * 5, LANES[k % 3], 0, m.position); return [type, m]; });
-const warmShow = [rain, streaks, bike.flame, ...bursts.map((b) => b.pts)];
+const warmShow = [rain, streaks, bike.flame, ...bursts.map((b) => b.pts), ...castles.map((o) => o.group)];
+const warmWas = warmShow.map((o) => o.visible);
 for (const o of warmShow) o.visible = true;
 (renderer.compileAsync ? renderer.compileAsync(scene, camera) : Promise.resolve()).catch(() => {}).then(() => {
   // один прогревочный кадр за экраном загрузки: compileAsync не собирает шейдеры теней и всё, что включается по ходу
   try { renderer.shadowMap.needsUpdate = true; renderFrame(); } catch (_) { /* не страшно: соберётся в поездке */ }
   for (const [type, m] of warm) giveMesh(type, m);
-  for (const o of warmShow) o.visible = false;
+  warmShow.forEach((o, i) => { o.visible = warmWas[i]; });
   if (CAPTURE) { $('#loading').hidden = true; window.skyRoadReady = true; return; }
   requestAnimationFrame((now) => {
     last = now;
@@ -2567,8 +2619,9 @@ function jumpTo(s) {
   rebuildChunks();
   for (const o of mountains) placeMountain(o, s + 200, s + 3200);
   for (const o of spires) placeSpire(o, s + 80, s + 1400);
+  castles.forEach((o, i) => placeCastle(o, s + (i ? 1900 : 420), s + (i ? 2900 : 700)));
   for (const p of puffs) placePuff(p, s - 30, s + 1100);
   placeFlock(flocks[0], s + 300);
   placeFlock(flocks[1], s + 520);
 }
-window.skyRoad = { U, headlight, G, rider, lens, settings, Q, weather, look, pal, renderer, chunks, stats, obstacles, pickups, LANES, input, tick, jumpTo, startRun, gameOver, platform, camera, bike, renderFrame, updateSunView, sideMode, path };
+window.skyRoad = { U, headlight, castles, G, rider, lens, settings, Q, weather, look, pal, renderer, chunks, stats, obstacles, pickups, LANES, input, tick, jumpTo, startRun, gameOver, platform, camera, bike, renderFrame, updateSunView, sideMode, path };
