@@ -103,13 +103,13 @@ def main():
                 m = re.search(r'https://[a-z0-9-]+\.trycloudflare\.com', line)
                 if m:
                     url = m.group(0)
-                    print(f'Адрес туннеля: {url}')
+                    print(f'Адрес туннеля: {url}', flush=True)
                     if not wait_until_up(url):
                         print('Туннель пока не отвечает, кнопку всё равно ставлю — откроется через минуту.')
                     game = f'{url}/?tg=1'
                     res = telegram(token, 'setChatMenuButton', {'menu_button': {'type': 'web_app', 'text': BUTTON, 'web_app': {'url': game}}})
                     if res.get('ok'):
-                        print(f'Готово: кнопка «{BUTTON}» в боте ведёт на {game}')
+                        print(f'Готово: кнопка «{BUTTON}» в боте ведёт на {game}', flush=True)
                         print('Закройте и заново откройте чат с ботом. Не закрывайте это окно — пока скрипт работает, игра доступна.')
                     else:
                         print('Telegram не принял кнопку:', res)
