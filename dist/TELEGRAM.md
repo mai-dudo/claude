@@ -28,6 +28,30 @@
 `?tg=1` в адресе нужен, чтобы игра сразу поняла, что её открыли в Telegram. Telegram и сам передаёт
 это в адресе, так что это просто подстраховка.
 
+## Бесплатно и без аккаунтов: туннель Cloudflare
+
+Игру можно раздавать прямо со своего компьютера или телефона через бесплатный туннель Cloudflare
+(адрес вида `https://что-то.trycloudflare.com`, регистрация не нужна). Адрес меняется при каждом запуске,
+поэтому скрипт `scripts/tg-tunnel.py` сам ставит кнопку «Играть» в боте на новый адрес.
+Игра доступна, пока скрипт запущен и устройство не выключено.
+
+На Android (Termux из F-Droid):
+
+```
+pkg install python git cloudflared
+git clone -b ccr-0a5236da-x02y9y https://github.com/mai-dudo/claude
+cd claude
+termux-wake-lock
+python scripts/tg-tunnel.py
+```
+
+На Windows: поставьте Python с python.org, скачайте `cloudflared-windows-amd64.exe` со страницы
+https://github.com/cloudflare/cloudflared/releases, переименуйте в `cloudflared.exe` и положите в папку
+`scripts`. Затем в папке репозитория: `python scripts\tg-tunnel.py`.
+
+Скрипт спросит токен бота (его не видно при вводе и он никуда не записывается). Обновить игру:
+`git pull` и перезапустить скрипт.
+
 ## Что игра делает в Telegram
 
 - На телефоне просит полноэкранный режим и запрещает сворачивание свайпом вниз.
