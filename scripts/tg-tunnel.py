@@ -27,9 +27,13 @@ import time
 import urllib.error
 import urllib.request
 
-ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'game', 'sky-road')
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.join(HERE, '..', 'game', 'sky-road')
+EMPTY_CONFIG = os.path.join(HERE, 'quick-tunnel.yml')
 PORT = int(os.environ.get('PORT', '8790'))
 BUTTON = os.environ.get('BUTTON_TEXT', 'Играть')
+WAIT = int(os.environ.get('TUNNEL_WAIT', '90'))
+STAMP = re.compile(r'^\d{4}-\d\d-\d\dT\S+\s+')
 
 for ext, kind in (('.js', 'text/javascript'), ('.mjs', 'text/javascript'), ('.woff2', 'font/woff2'), ('.webmanifest', 'application/manifest+json')):
     mimetypes.add_type(kind, ext)
@@ -70,7 +74,7 @@ def telegram(token, method, payload):
         return {'ok': False, 'error': f'{e.code} {e.read().decode(errors="replace")[:200]}'}
 
 
-def wait_until_up(url, seconds=int(os.environ.get('TUNNEL_WAIT', '60'))):
+def wait_until_up(url, seconds=45):
     end = time.time() + seconds
     while time.time() < end:
         try:
@@ -93,33 +97,57 @@ def main():
     token = os.environ.get('TELEGRAM_BOT_TOKEN') or getpass.getpass('Токен бота (не отображается): ').strip()
 
     serve()
-    print(f'Игра раздаётся на http://127.0.0.1:{PORT}/, открываю туннель Cloudflare…')
-    proc = subprocess.Popen([exe, 'tunnel', '--no-autoupdate', '--url', f'http://127.0.0.1:{PORT}'],
-                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+    print(f'Игра раздаётся на http://127.0.0.1:{PORT}/, открываю туннель Cloudflare…', flush=True)
+    # токен бота туннелю не нужен — в окружение cloudflared его не передаём
+    env = {k: v for k, v in os.environ.items() if k != 'TELEGRAM_BOT_TOKEN'}
+    cmd = [exe, 'tunnel', '--no-autoupdate', '--url', f'http://127.0.0.1:{PORT}']
+    if os.path.isfile(EMPTY_CONFIG):
+        cmd[2:2] = ['--config', EMPTY_CONFIG]
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1, env=env)
+    ready = threading.Event()
+
+    def watchdog():
+        # нет связи с Cloudflare за WAIT секунд — выходим, служба перезапустится с новым адресом
+        if not ready.wait(WAIT) and proc.poll() is None:
+            print(f'Туннель не подключился к Cloudflare за {WAIT} с, перезапуск.', flush=True)
+            proc.terminate()
+
+    threading.Thread(target=watchdog, daemon=True).start()
     url = None
+    seen = set()
     try:
         for line in proc.stdout:
+            text = STAMP.sub('', line.strip())
+            # в журнал — только суть ошибок cloudflared, каждую один раз
+            if (text.startswith('ERR') and 'error=' in text or not STAMP.match(line)) and text and text not in seen:
+                seen.add(text)
+                print('cloudflared:', text[:300], flush=True)
             if not url:
                 m = re.search(r'https://[a-z0-9-]+\.trycloudflare\.com', line)
                 if m:
                     url = m.group(0)
                     print(f'Адрес туннеля: {url}', flush=True)
-                    if not wait_until_up(url):
-                        print('Туннель пока не отвечает, кнопку всё равно ставлю — откроется через минуту.')
-                    game = f'{url}/?tg=1'
+            elif not ready.is_set() and 'Registered tunnel connection' in line:
+                ready.set()
+                if not wait_until_up(url):
+                    print('Туннель подключён, но с этого сервера адрес пока не открывается (DNS), кнопку всё равно ставлю.', flush=True)
+                game = f'{url}/?tg=1'
+                for attempt in range(3):
                     res = telegram(token, 'setChatMenuButton', {'menu_button': {'type': 'web_app', 'text': BUTTON, 'web_app': {'url': game}}})
-                    if res.get('ok'):
-                        print(f'Готово: кнопка «{BUTTON}» в боте ведёт на {game}', flush=True)
-                        print('Закройте и заново откройте чат с ботом. Не закрывайте это окно — пока скрипт работает, игра доступна.')
-                    else:
-                        print('Telegram не принял кнопку:', res)
-            elif 'ERR' in line and 'Unauthorized' in line:
-                print(line.strip())
+                    if res.get('ok') or attempt == 2 or str(res.get('error', '')).startswith('401'):
+                        break
+                    time.sleep(5)
+                if res.get('ok'):
+                    print(f'Готово: кнопка «{BUTTON}» в боте ведёт на {game}', flush=True)
+                    print('Закройте и заново откройте чат с ботом. Пока скрипт работает, игра доступна.', flush=True)
+                else:
+                    print('Telegram не принял кнопку:', res, flush=True)
     except KeyboardInterrupt:
         pass
     finally:
         proc.terminate()
-        print('Туннель закрыт.')
+        print('Туннель закрыт.', flush=True)
+    sys.exit(0 if ready.is_set() else 1)
 
 
 if __name__ == '__main__':

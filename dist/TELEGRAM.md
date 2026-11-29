@@ -30,16 +30,25 @@
 
 ## На своём сервере, одной командой (рекомендуется)
 
-Если у вас есть сервер (там же, где крутятся другие боты), выполните на нём от root:
+Если у вас есть сервер (там же, где крутятся другие боты), выполните на нём:
 
 ```
-curl -fsSL https://raw.githubusercontent.com/mai-dudo/claude/ccr-0a5236da-x02y9y/scripts/tg-tunnel-server.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/mai-dudo/claude/ccr-0a5236da-x02y9y/scripts/tg-tunnel-server.sh -o /tmp/sky-road.sh
+sudo bash /tmp/sky-road.sh
 ```
 
 Скрипт поставит cloudflared, скачает игру в `/opt/sky-road` и запустит службу `sky-road`: бесплатный туннель
 Cloudflare без аккаунта, кнопка «Играть» в боте переставляется на новый адрес при каждом запуске, служба
-поднимается сама после сбоя и перезагрузки. Токен бота спрашивается один раз и хранится в `/etc/sky-road.env`.
-Обновить игру: `systemctl restart sky-road`.
+поднимается сама после сбоя и перезагрузки. Токен бота спрашивается один раз и хранится в `/etc/sky-road.env`
+(права 600).
+
+Служба работает не от root, а от временного пользователя без прав (`DynamicUser`), видит файлы только для
+чтения и ничего не скачивает сама: версия игры фиксируется при установке. Другие службы на сервере и чужие
+настройки cloudflared (`/etc/cloudflared`) она не трогает.
+
+- Обновить игру: снова `sudo bash /tmp/sky-road.sh` (скачает свежую версию и перезапустит службу).
+- Новый адрес туннеля: `systemctl restart sky-road`. Журнал: `journalctl -u sky-road -f`.
+- Удалить всё: `sudo bash /tmp/sky-road.sh --remove`.
 
 ## Бесплатно и без аккаунтов: туннель Cloudflare
 
