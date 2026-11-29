@@ -19,6 +19,12 @@ uniform float uWind;
 #endif
 #ifdef SR_ROAD
   varying vec2 vTUv;
+  attribute float aVal;
+  varying float vVal;
+#endif
+#if defined(SR_CSTONE) || defined(SR_CROOF)
+  varying vec3 vWP;
+  varying vec3 vWNc;
 #endif
 `;
 const VS_WIND = /* glsl */`
@@ -54,6 +60,11 @@ const VS_WORLD = /* glsl */`
   #endif
   #ifdef SR_ROAD
     vTUv = uv;
+    vVal = aVal;
+  #endif
+  #if defined(SR_CSTONE) || defined(SR_CROOF)
+    vWP = wpos.xyz;
+    vWNc = normalize(mat3(modelMatrix) * objectNormal);
   #endif
 }
 `;
@@ -76,12 +87,18 @@ uniform float uTime;
 #endif
 #ifdef SR_ROAD
   varying vec2 vTUv;
+  varying float vVal;
   uniform sampler2D tAsp, tAspN, tNoise;
   uniform float uWet, uNight;
 #endif
 #ifdef SR_HEAD
   uniform vec3 uHeadPosV, uHeadDirV, uHeadCol;
   uniform float uHeadI;
+#endif
+#if defined(SR_CSTONE) || defined(SR_CROOF)
+  varying vec3 vWP;
+  varying vec3 vWNc;
+  uniform sampler2D tWall, tWallN;
 #endif
 `;
 const FS_FUNCS = /* glsl */`
@@ -139,12 +156,61 @@ const FS_TERRAIN = /* glsl */`
   float srPaint = max(srLine(abs(abs(srAcross) - (ROAD_W * 0.5 - 0.42)), 0.1), srLine(abs(abs(srAcross) - LANE_W * 0.5), 0.07) * srDash);
   srPaint *= mix(0.5, 1.0, smoothstep(0.2, 0.7, texture2D(tNoise, srSt * 0.37).g + srA.a * 0.35));
   srCol = mix(srCol, vec3(0.82, 0.81, 0.76), srPaint);
+  // в долине замка вместо асфальта грунтовка: утоптанная земля с камешками, колеи, по краям трава
+  float srDirtW = vVal;
+  if (srDirtW > 0.001) {
+    vec2 dq = vec2(srAcross, srAlong);
+    float dn1 = texture2D(tNoise, dq * 0.045).r, dn2 = texture2D(tNoise, dq * 0.31 + 0.37).g;
+    vec3 dirt = mix(vec3(0.12, 0.095, 0.075), vec3(0.27, 0.21, 0.155), dn1) * (0.8 + 0.4 * dn2);
+    // гравий: редкие камешки разного размера, вдали растворяются, чтобы не рябило
+    vec2 gq = dq * 5.5;
+    vec2 gc = floor(gq), gf = fract(gq) - 0.5;
+    float gh = fract(sin(dot(gc, vec2(127.1, 311.7))) * 43758.5453);
+    vec2 go = vec2(fract(gh * 17.3), fract(gh * 31.7)) - 0.5;
+    float gd = length(gf - go * 0.6);
+    float pebble = (1.0 - smoothstep(0.1 + gh * 0.2, 0.16 + gh * 0.22, gd)) * step(gh, 0.34);
+    pebble *= 1.0 - smoothstep(0.12, 0.35, fwidth(gq.y));
+    dirt = mix(dirt, mix(vec3(0.07, 0.06, 0.055), vec3(0.42, 0.39, 0.34), step(0.17, gh)), pebble * 0.65);
+    dirt *= 0.85 + 0.3 * srA.a;
+    dirt *= 1.0 - srTrk * 0.12;
+    float verge = smoothstep(3.7, 5.8, abs(srAcross) + (dn1 - 0.5) * 2.4);
+    dirt = mix(dirt, vec3(0.12, 0.19, 0.055) * (0.75 + 0.5 * dn2), verge);
+    srCol = mix(srCol, dirt, srDirtW);
+    srPaint *= 1.0 - srDirtW;
+  }
   float srPud = smoothstep(0.62, 0.74, texture2D(tNoise, vec2(srAcross, srAlong) / 26.0 + 0.3).b) * uWet * 0.85;
   srCol *= mix(1.0, 0.55, uWet) * mix(1.0, 0.6, srPud);
   diffuseColor.rgb = srCol;
   float srRough = mix(srAN.b, 0.5, srPaint) - srTrk * 0.1;
   srRough = mix(srRough, 0.4, uWet);
+  srRough = mix(srRough, mix(0.94, 0.55, uWet), srDirtW);
   srRough = mix(srRough, 0.08, srPud);
+#elif defined(SR_CSTONE)
+  // каменная кладка замка: текстура стены по трём проекциям, крупные блоки чуть разного тона
+  vec3 csN = normalize(vWNc);
+  vec3 csW = pow(abs(csN), vec3(5.0));
+  csW /= csW.x + csW.y + csW.z;
+  vec3 csP = vWP * 0.3;
+  vec3 csT = texture2D(tWall, csP.zy).rgb * csW.x + texture2D(tWall, csP.xz).rgb * csW.y + texture2D(tWall, csP.xy).rgb * csW.z;
+  float csL = dot(csT, vec3(0.3, 0.55, 0.15));
+  vec2 csSt = csW.x > max(csW.y, csW.z) ? csP.zy : (csW.y > csW.z ? csP.xz : csP.xy);
+  // потёки и пятна: камень темнее у земли, светлее на гранях
+  float csDirt = smoothstep(0.0, 1.0, fract(sin(dot(floor(vWP.xz * 0.35), vec2(12.9898, 78.233))) * 43758.5453));
+  // берём из текстуры только светлоту: цвет камня задают вершины (светлый известняк)
+  diffuseColor.rgb *= (0.62 + 0.8 * csL) * (0.93 + 0.12 * csDirt);
+#elif defined(SR_CROOF)
+  // черепица: ряды по высоте со сдвигом через ряд, каждая плитка своего оттенка
+  float crY = vWP.y * 2.3;
+  float crRow = floor(crY);
+  float crU = (vWP.x + vWP.z) * 1.35 + crRow * 0.5;
+  vec2 crCell = vec2(fract(crU), fract(crY));
+  float crH = fract(sin(dot(vec2(floor(crU), crRow), vec2(12.9898, 78.233))) * 43758.5453);
+  float crGap = smoothstep(0.0, 0.07, crCell.x) * smoothstep(1.0, 0.93, crCell.x);
+  float crLip = smoothstep(0.0, 0.22, crCell.y);
+  // вдали плитки сливаются в ровный тон, иначе рябят
+  float crFade = 1.0 - smoothstep(0.1, 0.3, max(fwidth(crY), fwidth(crU)));
+  float crHeight = mix(0.8, crLip * crGap, crFade);
+  diffuseColor.rgb *= mix(0.95, 0.8 + crH * 0.32, crFade) * mix(0.55, 1.0, crHeight);
 #else
   #include <map_fragment>
 #endif
@@ -164,6 +230,21 @@ const FS_NORMAL = /* glsl */`
     vec2 an = (srAN.xy * 2.0 - 1.0) * (1.0 - srPud * 0.9) * (1.0 - srPaint * 0.6) * (1.0 - uWet * 0.8);
     vec2 rip = (texture2D(tNoise, vec2(srAcross, srAlong) / 1.6 + vec2(0.0, uTime * 0.9)).rg - 0.5) * 0.5 * uWet;
     normal = srPerturb(normal, normalize(vec3(an * 0.9 + rip, 1.0)), srSt);
+  }
+#elif defined(SR_CSTONE)
+  {
+    vec2 cn = (texture2D(tWallN, csSt).xy * 2.0 - 1.0) * 1.3;
+    normal = srPerturb(normal, normalize(vec3(cn, 1.0)), csSt);
+  }
+#elif defined(SR_CROOF)
+  {
+    // бамп по высоте черепицы: кромка каждой плитки отбрасывает тень на нижнюю
+    vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition);
+    vec2 dh = vec2(dFdx(crHeight), dFdy(crHeight)) * 0.9 * crFade * crFade;
+    vec3 r1 = cross(sy, normal), r2 = cross(normal, sx);
+    float det = dot(sx, r1);
+    vec3 grad = sign(det) * (dh.x * r1 + dh.y * r2);
+    normal = normalize(abs(det) * normal - grad);
   }
 #else
   #include <normal_fragment_maps>
@@ -213,10 +294,10 @@ const FS_FOG = /* glsl */`
  * S — общие униформы: time, wind, mist, sunView, fogSun, heightFog, wet, night, headPosV, headDirV, headCol, headI,
  *     tex (текстуры) и road ({ width, lane })
  * o — что включить: fogScale, mist, wind (сила), upNormals, trans, terrain ({ snowY, scale: [a, b], tri }), road,
- *     lamp (свет фары, по умолчанию включён; далёким горам не нужен)
+ *     lamp (свет фары, по умолчанию включён; далёким горам не нужен), castle ('stone' — кладка, 'roof' — черепица)
  */
 export function patch(mat, S, o = {}) {
-  const fogScale = o.fogScale ?? 1, mist = o.mist ?? true, wind = o.wind || 0, terrain = o.terrain || null, road = !!o.road, lamp = o.lamp ?? true;
+  const fogScale = o.fogScale ?? 1, mist = o.mist ?? true, wind = o.wind || 0, terrain = o.terrain || null, road = !!o.road, lamp = o.lamp ?? true, castle = o.castle || '';
   const defs = [];
   if (terrain) defs.push('#define SR_TERRAIN');
   if (terrain && terrain.tri) defs.push('#define SR_TRI');
@@ -226,6 +307,8 @@ export function patch(mat, S, o = {}) {
   if (mist) defs.push('#define SR_MIST');
   if (o.upNormals) defs.push('#define SR_UPN');
   if (lamp) defs.push('#define SR_HEAD');
+  if (castle === 'stone') defs.push('#define SR_CSTONE');
+  if (castle === 'roof') defs.push('#define SR_CROOF');
   const head = `${defs.join('\n')}\n`;
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, {
@@ -237,6 +320,7 @@ export function patch(mat, S, o = {}) {
         uSnowY: terrain.snowY, uTexScale: { value: { x: terrain.scale[0], y: terrain.scale[1], isVector2: true } },
       });
     }
+    if (castle) Object.assign(sh.uniforms, { tWall: { value: S.tex.wall }, tWallN: { value: S.tex.wallN } });
     if (lamp) Object.assign(sh.uniforms, { uHeadPosV: S.headPosV, uHeadDirV: S.headDirV, uHeadCol: S.headCol, uHeadI: S.headI });
     if (road) Object.assign(sh.uniforms, { tAsp: { value: S.tex.asphalt }, tAspN: { value: S.tex.asphaltN }, tNoise: { value: S.tex.noise }, uWet: S.wet, uNight: S.night });
     let vs = sh.vertexShader, fs = sh.fragmentShader;

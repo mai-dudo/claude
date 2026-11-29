@@ -610,21 +610,20 @@ export function makeGrassGeo(seed = 5) {
 /* Одуванчики: жёлтый цветок и белая пушистая головка на тонком стебле.
    Крупнее настоящих, чтобы читались с мотоцикла. Цвет из вершин, без текстур */
 export function makeDandelionGeo(kind = 'bloom') {
+  // экономно: цветок ~30 треугольников, на лугу их тысячи
   const kit = new Kit(true);
   const stem = new THREE.Color(0.32, 0.5, 0.19);
-  const puff = kind === 'puff', h = puff ? 0.5 : 0.42;
-  kit.addMatrix('d', new THREE.CylinderGeometry(0.007, 0.011, h, 4).translate(0, h / 2, 0), new THREE.Matrix4(), stem);
-  // два зубчатых листа у земли
-  for (const a of [0.4, 2.6, 4.4]) {
+  const puff = kind === 'puff', h = puff ? 0.4 : 0.3;
+  kit.addMatrix('d', new THREE.CylinderGeometry(0.007, 0.011, h, 3, 1, true).translate(0, h / 2, 0), new THREE.Matrix4(), stem);
+  for (const a of [0.4, 2.6]) {
     const leaf = new THREE.PlaneGeometry(0.05, 0.24).translate(0, 0.12, 0);
     kit.addMatrix('d', leaf, new THREE.Matrix4().compose(V(0, 0.01, 0), new THREE.Quaternion().setFromEuler(new THREE.Euler(-1.15, a, 0, 'YXZ')), V(1, 1, 1)), new THREE.Color(0.28, 0.46, 0.16));
   }
   if (puff) {
-    kit.addMatrix('d', new THREE.IcosahedronGeometry(1, 1), new THREE.Matrix4().compose(V(0, h + 0.05, 0), new THREE.Quaternion(), V(0.068, 0.064, 0.068)), new THREE.Color(0.97, 0.97, 0.95));
+    kit.addMatrix('d', new THREE.IcosahedronGeometry(1, 0), new THREE.Matrix4().compose(V(0, h + 0.05, 0), new THREE.Quaternion(), V(0.09, 0.086, 0.09)), new THREE.Color(0.97, 0.97, 0.95));
   } else {
     const tilt = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.35, 0, 0));
-    kit.addMatrix('d', new THREE.CylinderGeometry(1, 0.62, 1, 9), new THREE.Matrix4().compose(V(0, h + 0.008, 0.01), tilt, V(0.07, 0.014, 0.07)), new THREE.Color(1.0, 0.82, 0.13));
-    kit.addMatrix('d', new THREE.SphereGeometry(1, 7, 3), new THREE.Matrix4().compose(V(0, h + 0.016, 0.012), tilt, V(0.048, 0.024, 0.048)), new THREE.Color(1.0, 0.74, 0.06));
+    kit.addMatrix('d', new THREE.ConeGeometry(1, 1, 6, 1, false).rotateX(Math.PI), new THREE.Matrix4().compose(V(0, h + 0.02, 0.012), tilt, V(0.095, 0.032, 0.095)), new THREE.Color(1.0, 0.8, 0.1));
   }
   return kit.geometry('d');
 }
@@ -810,7 +809,7 @@ export function makeCastle(seed = 7) {
   };
 
   // площадка с травой на вершине скалы
-  kit.addMatrix('stone', new THREE.CylinderGeometry(47, 48, 2, 28), M(0, -1, 0), grass);
+  kit.addMatrix('stone', new THREE.CylinderGeometry(40, 41, 2, 28), M(0, -1, 0), grass);
   // крепостная стена: башни по эллипсу, между ними зубчатые стены
   const N = 7, ring = [];
   for (let i = 0; i < N; i++) {

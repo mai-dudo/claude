@@ -1,5 +1,5 @@
 import * as THREE from './three.module.min.js';
-import { TAU, clamp, lerp, damp, smooth, rr, pick, hash, mulberry32, vnoise, canvasTexture, radialTexture } from './util.js';
+import { TAU, clamp, lerp, damp, smooth, rr, pick, hash, mulberry32, vnoise, canvasTexture, radialTexture, Kit } from './util.js';
 import {
   createBike, setLivery, LIVERIES, M as BM, MO, makeCones, makeBarrier, makeRock, makeLog, makeCar, makeOrb, makeHeart,
   makeGrassGeo, makeDandelionGeo, makePineGeo, makeBroadleafGeo, makeBoulderGeo, makeMassifGeo, makeCastle, makePedestalGeo,
@@ -372,16 +372,25 @@ const PALETTES = [
     mount: ['#7d97c8', '#9db3da', '#c2d3ec'], stars: 0, night: 0, sat: 1.04, contrast: 1.04, tint: '#ffffff', motes: 0.4, moteCol: '#ffffff',
   },
 ];
+// закат в долине замка: розово-золотое небо, тёплый низкий свет, сиреневые горы
+const VALLEY_PAL = {
+  zenith: '#3f3a74', mid: '#b37ca3', horizon: '#ffb98c', below: '#e3aaa2', sun: '#ffcf98', fog: '#dcab9f',
+  hemiSky: '#ffd3ba', hemiGround: '#5f5a7a', hemiI: 1.35, sunCol: '#ffc58c', sunI: 2.7, envI: 0.55, exposure: 1.02,
+  cloudLit: '#ffd4c2', cloudShade: '#8f709f', cLit: '#ffcaa8', cShade: '#7d6597', cover: 0.55,
+  mount: ['#7b6b9c', '#9b84b2', '#caa5ba'], stars: 0, night: 0.06, sat: 1.12, contrast: 1.06, tint: '#fff1e8', motes: 1, moteCol: '#fff3e2', disc: 1,
+};
 const COLOR_KEYS = ['zenith', 'mid', 'horizon', 'below', 'sun', 'fog', 'hemiSky', 'hemiGround', 'sunCol', 'cloudLit', 'cloudShade', 'cLit', 'cShade', 'tint', 'moteCol'];
 const NUM_KEYS = ['hemiI', 'sunI', 'envI', 'exposure', 'cover', 'stars', 'night', 'sat', 'contrast', 'disc', 'motes'];
-const PAL = PALETTES.map((p) => {
+const toPal = (p) => {
   const o = {};
   for (const k of NUM_KEYS) o[k] = p[k];
   for (const k of COLOR_KEYS) o[k] = new THREE.Color(p[k]);
   o.mount = p.mount.map((c) => new THREE.Color(c));
-  o.sunDir = new THREE.Vector3(Math.sin(p.sunAz) * Math.cos(p.sunElev), Math.sin(p.sunElev), Math.cos(p.sunAz) * Math.cos(p.sunElev));
+  if (p.sunAz !== undefined) o.sunDir = new THREE.Vector3(Math.sin(p.sunAz) * Math.cos(p.sunElev), Math.sin(p.sunElev), Math.cos(p.sunAz) * Math.cos(p.sunElev));
   return o;
-});
+};
+const PAL = PALETTES.map(toPal);
+const VPAL = toPal(VALLEY_PAL);
 const pal = { sunDir: new THREE.Vector3(0, 1, 0), mount: [new THREE.Color(), new THREE.Color(), new THREE.Color()], phaseKey: -1 };
 for (const k of NUM_KEYS) pal[k] = 0;
 for (const k of COLOR_KEYS) pal[k] = new THREE.Color();
@@ -485,6 +494,7 @@ function orient(obj, o, yaw = 0) {
 const skyMat = new THREE.ShaderMaterial({
   uniforms: {
     uNoise: { value: noiseTex }, uTime: U.time, uStars: { value: 0 }, uCover: { value: 0.5 }, uGain: { value: 1.18 }, uDisc: { value: 1 },
+    uMoon: { value: 0 }, uMoonDir: { value: new THREE.Vector3(0, 0.4, 1).normalize() },
     uZenith: { value: pal.zenith }, uMid: { value: pal.mid }, uHorizon: { value: pal.horizon }, uBelow: { value: pal.below },
     uSun: { value: pal.sun }, uSunDir: { value: pal.sunDir }, uCLit: { value: pal.cLit }, uCShade: { value: pal.cShade },
   },
@@ -492,7 +502,7 @@ const skyMat = new THREE.ShaderMaterial({
     varying vec3 vDir;
     void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
   fragmentShader: /* glsl */`
-    uniform sampler2D uNoise; uniform float uTime, uStars, uCover, uGain, uDisc;
+    uniform sampler2D uNoise; uniform float uTime, uStars, uCover, uGain, uDisc, uMoon; uniform vec3 uMoonDir;
     uniform vec3 uZenith, uMid, uHorizon, uBelow, uSun, uSunDir, uCLit, uCShade;
     varying vec3 vDir;
     float fbm(vec2 p) {
@@ -534,6 +544,17 @@ const skyMat = new THREE.ShaderMaterial({
         }
       }
       col += uSun * smoothstep(0.99955, 0.9998, sd) * 16.0 * uDisc * (1.0 - dens * 0.85) * step(0.0, h);
+      // луна над долиной замка: большой бледный диск с пятнами и мягким ореолом
+      if (uMoon > 0.001) {
+        float md = dot(d, uMoonDir);
+        vec3 mside = normalize(cross(uMoonDir, vec3(0.0, 1.0, 0.0)));
+        vec2 mq = vec2(dot(d, mside), dot(d, cross(mside, uMoonDir))) * 26.0;
+        float maria = texture2D(uNoise, mq * 0.35 + 0.21).r * 0.6 + texture2D(uNoise, mq * 0.9 + 0.6).g * 0.4;
+        float disc = smoothstep(0.99905, 0.99925, md);
+        vec3 mcol = vec3(1.0, 0.95, 0.86) * (0.92 - 0.22 * smoothstep(0.45, 0.75, maria));
+        col = mix(col, mcol * 1.25, disc * uMoon * (1.0 - dens * 0.55));
+        col += vec3(1.0, 0.92, 0.82) * pow(max(md, 0.0), 900.0) * 0.35 * uMoon;
+      }
       gl_FragColor = vec4(col * uGain, 0.0);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
@@ -667,11 +688,45 @@ const ridges = [
 const EDGE = [0, 0.8, 1.8, 3.2, 5, 7.5, 10.5, 14, 18.5, 24, 30.5, 38, 46.5, 56, 67, 80];
 const NE = EDGE.length;
 const SNOW_Y = 170, TREE_Y = 150;
+/* ---------- Долина замка ----------
+   Пологие луга с одуванчиками, грунтовка вместо асфальта, замок на холме у дороги.
+   Первая долина начинается прямо на старте, дальше — примерно каждые 5,6 км */
+const VAL_C0 = 420, VAL_STEP = 5600, VAL_CORE = 620, VAL_FADE = 260;
+const valleyIndex = (s) => Math.round((s - VAL_C0) / VAL_STEP);
+const valleyCenter = (k) => VAL_C0 + k * VAL_STEP;
+function valleyW(s) { return 1 - smooth(clamp((Math.abs(s - valleyCenter(valleyIndex(s))) - VAL_CORE) / VAL_FADE, 0, 1)); }
+const valleySide = (k) => (k % 2 === 0 ? 1 : -1); // в первой долине замок справа, как на картинке
+const VC = { k: null, s: 0, side: 1, x: 0, z: 0, y: 0, r0: 52, r1: 76 };
+// замок долины: центр, высота ровной площадки на холме
+function valleyCastle(k) {
+  if (VC.k === k) return VC;
+  const sc = valleyCenter(k) + 160, side = valleySide(k), e = 90;
+  const o = path.sample(sc, {});
+  const lat = side * (RW + e), fx = -Math.cos(o.h), fz = Math.sin(o.h);
+  VC.k = k; VC.s = sc; VC.side = side;
+  VC.x = o.px + fx * lat; VC.z = o.pz + fz * lat;
+  const ey = o.py + o.ry * RW * side, e0 = 60, wx = o.px + fx * side * (RW + e0), wz = o.pz + fz * side * (RW + e0);
+  VC.y = ey + terrainOffset(e0, 0.3, wx, wz) + 3;
+  return VC;
+}
+function castleFlatten(wx, wz, wy, s) {
+  if (valleyW(s) <= 0) return wy;
+  const C = valleyCastle(valleyIndex(s)), d = Math.hypot(wx - C.x, wz - C.z);
+  return d >= C.r1 ? wy : lerp(wy, C.y, 1 - smooth(clamp((d - C.r0) / (C.r1 - C.r0), 0, 1)));
+}
+function nearValleyCastle(wx, wz, s, r) {
+  if (valleyW(s) <= 0) return false;
+  const C = valleyCastle(valleyIndex(s));
+  return Math.hypot(wx - C.x, wz - C.z) < r;
+}
+
 function sideMode(s, sgn) {
   const p = path.ph;
   const a = Math.sin((s * TAU) / 1900 + p[6]) * 1.35 + Math.sin((s * TAU) / 620 + p[7]) * 0.45;
-  if (sgn > 0) return clamp(a, -1, 1);
-  return clamp(-a * 0.85 + Math.sin((s * TAU) / 1300 + p[8]) * 0.45, -1, 1);
+  let m = sgn > 0 ? clamp(a, -1, 1) : clamp(-a * 0.85 + Math.sin((s * TAU) / 1300 + p[8]) * 0.45, -1, 1);
+  const w = valleyW(s);
+  if (w > 0) m = lerp(m, sgn === valleySide(valleyIndex(s)) ? 0.3 : -0.05, w);
+  return m;
 }
 function terrainOffset(e, m, wx, wz) {
   const n1 = vnoise(wx * 0.011, wz * 0.011), n2 = vnoise(wx * 0.037 + 5.2, wz * 0.037 + 1.3), n3 = vnoise(wx * 0.13, wz * 0.13);
@@ -722,6 +777,8 @@ const bloomGeo = makeDandelionGeo('bloom'), puffGeo = makeDandelionGeo('puff');
 const pineGeo = makePineGeo(1);
 const leafGeo = makeBroadleafGeo(4);
 const boulderGeo = makeBoulderGeo(2);
+// камешки у грунтовки: простая огранка, их много
+const pebbleGeo = (() => { const g = new THREE.IcosahedronGeometry(1, 0); g.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 3).fill(1), 3)); return g; })();
 
 const C = (hex) => new THREE.Color(hex);
 const POST_COL = C('#8d939c'), WHITE_POST = C('#e9e6df'), BLACK_BAND = C('#202126'), SIGN_POST = C('#6c717b');
@@ -776,7 +833,7 @@ function buildChunk(k) {
         else {
           const lat = sgn * (RW + EDGE[c]);
           wx = px + fx * lat; wz = pz + fz * lat;
-          wy = Math.max(ey + terrainOffset(EDGE[c], m, wx, wz), CLOUD_Y - 30);
+          wy = castleFlatten(wx, wz, Math.max(ey + terrainOffset(EDGE[c], m, wx, wz), CLOUD_Y - 30), s);
         }
         G[o] = wx - ox; G[o + 1] = wy - oy; G[o + 2] = wz - oz;
       }
@@ -844,9 +901,10 @@ function buildChunk(k) {
 
   // ---- дорога ----
   const vOff = ((i0 * SEG) / 20) % 1;
-  const RD = { p: [], n: [], uv: [], i: [] };
+  const RD = { p: [], n: [], uv: [], i: [] }, RV = [];
   for (let j = 0; j <= CS; j++) {
-    const i = i0 + j;
+    const i = i0 + j, vw = valleyW(i * SEG);
+    RV.push(vw, vw);
     const x = P.px[i] - ox, y = P.py[i] - oy, z = P.pz[i] - oz;
     RD.p.push(x - P.rx[i] * RW, y - P.ry[i] * RW, z - P.rz[i] * RW, x + P.rx[i] * RW, y + P.ry[i] * RW, z + P.rz[i] * RW);
     RD.n.push(P.ux[i], P.uy[i], P.uz[i], P.ux[i], P.uy[i], P.uz[i]);
@@ -854,7 +912,9 @@ function buildChunk(k) {
     RD.uv.push(0, v, 1, v);
     if (j < CS) { const b = j * 2; RD.i.push(b, b + 1, b + 2, b + 1, b + 3, b + 2); }
   }
-  const road = new THREE.Mesh(geometryFrom(RD), roadMat);
+  const roadGeo = geometryFrom(RD);
+  roadGeo.setAttribute('aVal', new THREE.Float32BufferAttribute(RV, 1));
+  const road = new THREE.Mesh(roadGeo, roadMat);
   road.receiveShadow = true;
   group.add(road);
 
@@ -876,7 +936,7 @@ function buildChunk(k) {
       const at = (lat, hh) => [x + Rv[0] * lat + Uv[0] * hh, y + Rv[1] * lat + Uv[1] * hh, z + Rv[2] * lat + Uv[2] * hh];
       if (has(j)) {
         if (i % 2 === 0) { const p = at(sgn * (RW + 0.55), 0.36); pushBox(PR, p[0], p[1], p[2], Rv, Uv, Tv, 0.05, 0.4, 0.045, POST_COL); }
-      } else if (i % 12 === 0) {
+      } else if (i % 12 === 0 && valleyW(i * SEG) < 0.3) {
         const p = at(sgn * (RW + 0.9), 0.5);
         pushBox(PR, p[0], p[1], p[2], Rv, Uv, Tv, 0.06, 0.5, 0.05, WHITE_POST);
         const b = at(sgn * (RW + 0.9), 0.86);
@@ -885,7 +945,7 @@ function buildChunk(k) {
       }
       // шевроны на внешней стороне крутого поворота
       const cv = P.c[i];
-      if (sd === 0 && Math.abs(cv) > 1 / 185 && i % 9 === 0) {
+      if (sd === 0 && Math.abs(cv) > 1 / 185 && i % 9 === 0 && valleyW(i * SEG) < 0.3) {
         const so = cv > 0 ? 1 : -1, lat = so * (RW + 1.4);
         const p = at(lat, 0.62);
         pushBox(PR, p[0], p[1], p[2], Rv, Uv, Tv, 0.035, 0.62, 0.035, SIGN_POST);
@@ -937,6 +997,8 @@ function buildChunk(k) {
   // ---- растительность строится отдельно, в следующих кадрах: так не бывает рывков ----
   ch.veg = () => {
     const tmpPos = new Float32Array(3), tmpNrm = new Float32Array(3), tmpCol = new Float32Array(3);
+    const sMid = (i0 + CS / 2) * SEG, vw = valleyW(sMid);
+    const noCastle = (wx, wz) => !nearValleyCastle(wx, wz, sMid, 78);
     const sampleGrid = (sd, j, fj, c, fc) => {
       const G = grid[sd], N = nrm[sd], CC = col[sd], GR = grassy[sd];
       const r = j + 1;
@@ -987,15 +1049,38 @@ function buildChunk(k) {
       });
     // луг одуванчиков: жёлтые цветки и белые пушистые головки
     const dandelion = (m, c) => {
-      const s = 1.35 + R() * 0.75, v = 0.9 + R() * 0.18;
+      const s = 1.0 + R() * 0.55, v = 0.9 + R() * 0.18;
       m.compose(_pp.set(tmpPos[0], tmpPos[1] - 0.02, tmpPos[2]), tiltTo(0.3), _sc.set(s, s * (0.85 + R() * 0.35), s));
       c.setRGB(v, v, v * 0.97);
     };
-    ch.flowers = scatter(bloomGeo, flowerMat, Q.flowers, FLOWER_COLS, (g, ny) => ny > 0.76 && g > 0.55 && R() < 0.85, dandelion);
-    ch.seedheads = scatter(puffGeo, flowerMat, Math.round(Q.flowers * 0.5), FLOWER_COLS, (g, ny) => ny > 0.76 && g > 0.55 && R() < 0.85, dandelion);
+    // в долине одуванчиков больше: сплошной луг, как на картинке
+    const fl = Math.round(Q.flowers * (1 + 1.2 * vw));
+    ch.flowers = scatter(bloomGeo, flowerMat, fl, FLOWER_COLS, (g, ny, wy, wx, wz) => ny > 0.76 && g > 0.55 && R() < 0.85 && noCastle(wx, wz), dandelion);
+    ch.seedheads = scatter(puffGeo, flowerMat, Math.round(fl * 0.32), FLOWER_COLS, (g, ny, wy, wx, wz) => ny > 0.76 && g > 0.55 && R() < 0.85 && noCastle(wx, wz), dandelion);
+    // камни по краям грунтовки
+    if (vw > 0.05) {
+      const stones = new THREE.InstancedMesh(pebbleGeo, boulderMat, CS * 2);
+      let n = 0;
+      for (let j = 0; j < CS; j++) {
+        const i = i0 + j;
+        for (const sgn of [-1, 1]) {
+          if (R() > 0.7 * valleyW(i * SEG)) continue;
+          const lat = sgn * (RW - 0.35 + R() * 0.9), sc = 0.22 + Math.pow(R(), 2) * 0.42;
+          _pp.set(P.px[i] + P.rx[i] * lat - ox, P.py[i] + P.ry[i] * lat - oy - sc * 0.25, P.pz[i] + P.rz[i] * lat - oz);
+          _q.setFromEuler(new THREE.Euler(R() * 0.4, R() * TAU, R() * 0.4));
+          _m4.compose(_pp, _q, _sc.set(sc * (1 + R() * 0.5), sc * (0.6 + R() * 0.4), sc * (1 + R() * 0.5)));
+          stones.setMatrixAt(n, _m4);
+          const v = 0.2 + R() * 0.14;
+          stones.setColorAt(n, _c.setRGB(v, v * 0.96, v * 1.04));
+          n++;
+        }
+      }
+      if (n) { stones.count = n; stones.instanceMatrix.needsUpdate = true; stones.instanceColor.needsUpdate = true; stones.computeBoundingSphere(); stones.receiveShadow = true; group.add(stones); ch.stones = stones; }
+      else stones.dispose();
+    }
     const forest = (wx, wz) => vnoise(wx * 0.012 + 3, wz * 0.012 + 7);
     ch.trees = scatter(pineGeo, treeMat, Q.trees, TREE_COLS,
-      (g, ny, wy, wx, wz) => ny > 0.74 && wy < TREE_Y + vnoise(wx * 0.02, wz * 0.02) * 30 && wy > 55 && forest(wx, wz) > 0.4 + R() * 0.22,
+      (g, ny, wy, wx, wz) => ny > 0.74 && wy < TREE_Y + vnoise(wx * 0.02, wz * 0.02) * 30 && wy > 55 && forest(wx, wz) > 0.4 + R() * 0.22 && noCastle(wx, wz),
       (m, c) => {
         const s = 0.7 + R() * 0.8;
         m.compose(_pp.set(tmpPos[0], tmpPos[1] - 0.35, tmpPos[2]), tiltTo(0.08), _sc.set(s, s * (0.9 + R() * 0.35), s));
@@ -1004,7 +1089,7 @@ function buildChunk(k) {
       });
     if (ch.trees) ch.trees.castShadow = Q.shadows;
     ch.leafy = scatter(leafGeo, leafMat, Q.leafy, TREE_COLS,
-      (g, ny, wy, wx, wz) => ny > 0.8 && wy < 95 && wy > CLOUD_Y + 10 && g > 0.5 && forest(wx + 40, wz) > 0.45 + R() * 0.2,
+      (g, ny, wy, wx, wz) => ny > 0.8 && wy < 95 && wy > CLOUD_Y + 10 && g > 0.5 && forest(wx + 40, wz) > 0.45 + R() * 0.2 && noCastle(wx, wz),
       (m, c) => {
         const s = 0.8 + R() * 0.6;
         m.compose(_pp.set(tmpPos[0], tmpPos[1] - 0.2, tmpPos[2]), tiltTo(0.05), _sc.set(s, s * (0.9 + R() * 0.3), s));
@@ -1013,7 +1098,7 @@ function buildChunk(k) {
       });
     if (ch.leafy) ch.leafy.castShadow = Q.shadows;
     const rocks = scatter(boulderGeo, boulderMat, Q.rocks, ROCK_COLS,
-      (g, ny) => ny > 0.45 && (g < 0.6 || R() < 0.25),
+      (g, ny, wy, wx, wz) => ny > 0.45 && (g < 0.6 || R() < 0.25) && noCastle(wx, wz),
       (m, c) => {
         const s = 0.4 + Math.pow(R(), 2) * 2.4;
         m.compose(_pp.set(tmpPos[0], tmpPos[1] - s * 0.2, tmpPos[2]), tiltTo(0.7), _sc.set(s, s * (0.7 + R() * 0.5), s * (0.8 + R() * 0.4)));
@@ -1128,15 +1213,16 @@ const spireGeos = [0, 1, 2, 3].map((v) => {
 /* Замок на скале над облаками: появляется в стороне от дороги примерно раз в два-три километра */
 const castleParts = makeCastle(7);
 const pedestalGeo = makePedestalGeo(3);
-const castleStoneMat = enhance(new THREE.MeshLambertMaterial({ vertexColors: true }), { lamp: false, fogScale: 0.55 });
-const castleRoofMat = enhance(new THREE.MeshLambertMaterial({ vertexColors: true }), { lamp: false, fogScale: 0.55, mist: false });
+const castleStoneMat = enhance(new THREE.MeshLambertMaterial({ vertexColors: true }), { lamp: false, fogScale: 0.55, castle: 'stone' });
+const castleRoofMat = enhance(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.15 }), { lamp: false, fogScale: 0.55, mist: false, castle: 'roof' });
 const castleGlowMat = enhance(new THREE.MeshLambertMaterial({ color: 0x000000, emissive: '#ffc977', emissiveIntensity: 0.2 }), { lamp: false, fogScale: 0.55, mist: false });
 const castles = [];
 const _road = new THREE.Vector3(), CASTLE_SCALE = 1.3;
 function placeCastle(o, s0, s1) {
   for (let tries = 0; tries < 12; tries++) {
-    // ставим со стороны обрыва: со стороны склона замок закроет гора
+    // ставим со стороны обрыва: со стороны склона замок закроет гора; в долинах свой замок
     const s = rr(s0, s1), mP = sideMode(s, 1), mN = sideMode(s, -1);
+    if (valleyW(s) > 0 || valleyW(s + 400) > 0 || valleyW(s - 400) > 0) continue;
     if (Math.min(mP, mN) > -0.15) continue;
     const side = mP < mN ? 1 : -1, lat = side * rr(210, 340);
     path.flatPos(s, lat, _p);
@@ -1165,6 +1251,93 @@ function initCastles(s) {
     castles.push(o);
   }
 }
+/* Замок долины: на ровной площадке холма у дороги, ниже по склону — стена с башнями,
+   у самой дороги беседка и фонари */
+const VC_SCALE = 1.2;
+const vCastle = { group: new THREE.Group(), extras: null, k: null };
+{
+  const g = vCastle.group;
+  vCastle.pedestal = new THREE.Mesh(pedestalGeo, spireMat);
+  g.add(vCastle.pedestal, new THREE.Mesh(castleParts.stone, castleStoneMat), new THREE.Mesh(castleParts.roof, castleRoofMat), new THREE.Mesh(castleParts.glow, castleGlowMat));
+  g.visible = false;
+  scene.add(g);
+}
+// высота местности в точке (s, lat) — как её строят куски склонов
+function groundAt(s, lat, out) {
+  const o = path.sample(s, SMP2), sgn = lat < 0 ? -1 : 1, e = Math.max(0, Math.abs(lat) - RW);
+  const fx = -Math.cos(o.h), fz = Math.sin(o.h), wx = o.px + fx * lat, wz = o.pz + fz * lat, ey = o.py + o.ry * RW * sgn;
+  return out.set(wx, castleFlatten(wx, wz, Math.max(ey + terrainOffset(e, sideMode(s, sgn), wx, wz), CLOUD_Y - 30), s), wz);
+}
+function placeValleyCastle(k) {
+  const C = valleyCastle(k), g = vCastle.group, o = path.sample(C.s, SMP2);
+  vCastle.k = k;
+  g.position.set(C.x, C.y, C.z);
+  g.rotation.y = Math.atan2(C.x - o.px, C.z - o.pz);
+  g.scale.setScalar(VC_SCALE);
+  // скала только под площадкой: на склоне её прячет земля, видна лишь там, где холм обрывается к облакам
+  vCastle.pedestal.scale.set(35, (C.y - (CLOUD_Y - 30)) / VC_SCALE, 35);
+  if (vCastle.extras) { scene.remove(vCastle.extras); vCastle.extras.traverse((m) => { if (m.geometry) m.geometry.dispose(); }); }
+  const R = mulberry32(k * 31 + 7), kit = new Kit(true), base = new THREE.Vector3(C.x, C.y, C.z);
+  const stone = () => _c2.set('#cdc5b7').multiplyScalar(0.86 + R() * 0.16).clone();
+  const slate = () => _c2.set('#465069').multiplyScalar(0.88 + R() * 0.2).clone();
+  const M = (x, y, z, ry = 0) => new THREE.Matrix4().compose(_pp.set(x - base.x, y - base.y, z - base.z), _q.setFromEuler(new THREE.Euler(0, ry, 0)), _sc.set(1, 1, 1));
+  const a = new THREE.Vector3(), b = new THREE.Vector3();
+  // стена вдоль склона под замком, с башнями
+  const lat = C.side * (RW + 33);
+  let prev = null;
+  for (let q = 0, n = 0; q <= 136; q += 8, n++) {
+    groundAt(C.s - 110 + q, lat, b);
+    if (prev) {
+      const L = Math.hypot(b.x - prev.x, b.z - prev.z), ry = -Math.atan2(b.z - prev.z, b.x - prev.x);
+      const y0 = Math.min(prev.y, b.y) - 2.5, y1 = (prev.y + b.y) / 2 + 4.5;
+      kit.addMatrix('stone', new THREE.BoxGeometry(L + 0.3, y1 - y0, 1.8), M((prev.x + b.x) / 2, (y0 + y1) / 2, (prev.z + b.z) / 2, ry), stone());
+      for (let m = 0; m < 3; m++) {
+        const f = (m + 0.5) / 3;
+        kit.addMatrix('stone', new THREE.BoxGeometry(1.1, 1.2, 1.8), M(prev.x + (b.x - prev.x) * f, y1 + 0.6, prev.z + (b.z - prev.z) * f, ry), stone());
+      }
+    }
+    if (n % 5 === 0) {
+      kit.addMatrix('stone', new THREE.CylinderGeometry(2.4, 2.6, 13, 14, 1, true), M(b.x, b.y + 3.5, b.z), stone());
+      kit.addMatrix('stone', new THREE.CylinderGeometry(2.9, 2.4, 1.3, 14), M(b.x, b.y + 9.6, b.z), stone());
+      kit.addMatrix('roof', new THREE.ConeGeometry(3.3, 6, 14), M(b.x, b.y + 13.2, b.z), slate());
+      kit.addMatrix('glow', new THREE.BoxGeometry(0.6, 1.3, 5.3), M(b.x, b.y + 6.5, b.z, R() * TAU));
+    }
+    prev = b.clone();
+  }
+  // беседка у дороги и фонари
+  groundAt(C.s - 95, C.side * (RW + 7.5), a);
+  kit.addMatrix('stone', new THREE.CylinderGeometry(2.8, 3, 0.7, 12), M(a.x, a.y + 0.2, a.z), stone());
+  for (let i = 0; i < 6; i++) {
+    const t = (i / 6) * TAU;
+    kit.addMatrix('roof', new THREE.CylinderGeometry(0.11, 0.13, 2.9, 6), M(a.x + Math.cos(t) * 2.3, a.y + 1.9, a.z + Math.sin(t) * 2.3), _c2.set('#3b3230').clone());
+  }
+  kit.addMatrix('roof', new THREE.ConeGeometry(3.4, 2.3, 6), M(a.x, a.y + 4.5, a.z), slate());
+  for (const dq of [-95 - 9, -40, 30]) {
+    groundAt(C.s + dq, C.side * (RW + 2.2), b);
+    kit.addMatrix('roof', new THREE.CylinderGeometry(0.08, 0.1, 3.4, 6), M(b.x, b.y + 1.7, b.z), _c2.set('#2c2622').clone());
+    kit.addMatrix('glow', new THREE.BoxGeometry(0.34, 0.5, 0.34), M(b.x, b.y + 3.6, b.z));
+  }
+  const ex = new THREE.Group();
+  ex.position.copy(base);
+  ex.add(new THREE.Mesh(kit.geometry('stone'), castleStoneMat), new THREE.Mesh(kit.geometry('roof'), castleRoofMat), new THREE.Mesh(kit.geometry('glow'), castleGlowMat));
+  scene.add(ex);
+  vCastle.extras = ex;
+}
+const _mf = new THREE.Vector3();
+function aimMoon(k) {
+  const o = path.sample(valleyCenter(k), SMP2), side = valleySide(k);
+  _mf.set(o.tx, 0, o.tz).normalize();
+  const rx = -Math.cos(o.h), rz = Math.sin(o.h); // в сторону положительного lat
+  skyMat.uniforms.uMoonDir.value.set(_mf.x * 0.9 - rx * side * 0.4, 0.2, _mf.z * 0.9 - rz * side * 0.4).normalize();
+}
+function updateValleyCastle() {
+  const k = valleyIndex(rider.s + 900);
+  if (vCastle.k !== k) { placeValleyCastle(k); aimMoon(k); }
+  const ahead = VC.s - rider.s, on = ahead > -500 && ahead < 2600;
+  vCastle.group.visible = on;
+  if (vCastle.extras) vCastle.extras.visible = on;
+}
+
 const spires = [];
 function placeSpire(o, s0, s1) {
   for (let tries = 0; tries < 8; tries++) {
@@ -2245,6 +2418,7 @@ function updateScenery() {
   }
   for (const o of spires) if (o.s < rider.s - 160) placeSpire(o, rider.s + 900, rider.s + 1500);
   for (const o of castles) if (o.s < rider.s - 300) placeCastle(o, rider.s + 1700, rider.s + 3200);
+  updateValleyCastle();
   for (const o of mountains) if (o.s < rider.s - o.rad - 700) placeMountain(o, rider.s + 2200, rider.s + 3600);
   sky.position.copy(camera.position);
   const cell = sea.userData.cell;
@@ -2265,6 +2439,17 @@ function updatePalette(dt) {
   for (let j = 0; j < 3; j++) pal.mount[j].copy(A.mount[j]).lerp(Bp.mount[j], t);
   pal.sunDir.copy(A.sunDir).lerp(Bp.sunDir, t).normalize();
   for (const k of NUM_KEYS) pal[k] = lerp(A[k], Bp[k], t);
+  // в долине замка — закат, как на картинке (кроме глубокой ночи); над долиной встаёт луна
+  const vw = valleyW(rider.s) * (1 - smooth(clamp((pal.night - 0.3) / 0.4, 0, 1)));
+  if (vw > 0.001) {
+    for (const k of COLOR_KEYS) pal[k].lerp(VPAL[k], vw);
+    for (let j = 0; j < 3; j++) pal.mount[j].lerp(VPAL.mount[j], vw);
+    for (const k of NUM_KEYS) pal[k] = lerp(pal[k], VPAL[k], vw);
+    const el = Math.asin(clamp(pal.sunDir.y, -1, 1)), elv = lerp(el, 0.08, vw), hz = Math.hypot(pal.sunDir.x, pal.sunDir.z) || 1;
+    pal.sunDir.set(pal.sunDir.x / hz * Math.cos(elv), Math.sin(elv), pal.sunDir.z / hz * Math.cos(elv));
+  }
+  pal.valley = vw;
+  skyMat.uniforms.uMoon.value = vw;
 
   // погода: дождь начинается и кончается сам, по пути
   if (rider.s > weather.next) {
@@ -2312,7 +2497,7 @@ function updatePalette(dt) {
   U.wet.value = w;
   U.night.value = pal.night;
   U.fogSun.value.copy(pal.sun).multiplyScalar(0.75).lerp(pal.fog, 0.35);
-  U.heightFog.value = 1.8 + w * 0.6;
+  U.heightFog.value = 1.8 + w * 0.6 + pal.valley * 0.9;
   // ночью светятся фара, катафоты, шевроны и огни машин
   const nightGlow = pal.night;
   const lamp = smooth(clamp((nightGlow - 0.25) / 0.5, 0, 1));
@@ -2573,6 +2758,7 @@ updateChunks(rider.s, true);
 initMountains(rider.s);
 initSpires(rider.s);
 initCastles(rider.s);
+updateValleyCastle();
 initPuffs(rider.s);
 placeFlock(flocks[0], rider.s + 300);
 placeFlock(flocks[1], rider.s + 520);
@@ -2620,8 +2806,9 @@ function jumpTo(s) {
   for (const o of mountains) placeMountain(o, s + 200, s + 3200);
   for (const o of spires) placeSpire(o, s + 80, s + 1400);
   castles.forEach((o, i) => placeCastle(o, s + (i ? 1900 : 420), s + (i ? 2900 : 700)));
+  vCastle.k = null; updateValleyCastle();
   for (const p of puffs) placePuff(p, s - 30, s + 1100);
   placeFlock(flocks[0], s + 300);
   placeFlock(flocks[1], s + 520);
 }
-window.skyRoad = { U, headlight, castles, G, rider, lens, settings, Q, weather, look, pal, renderer, chunks, stats, obstacles, pickups, LANES, input, tick, jumpTo, startRun, gameOver, platform, camera, bike, renderFrame, updateSunView, sideMode, path };
+window.skyRoad = { U, headlight, castles, vCastle, VC, valleyW, G, rider, lens, settings, Q, weather, look, pal, renderer, chunks, stats, obstacles, pickups, LANES, input, tick, jumpTo, startRun, gameOver, platform, camera, bike, renderFrame, updateSunView, sideMode, path };
