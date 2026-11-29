@@ -120,14 +120,16 @@
     .brake { display: grid; left: calc(50% - 122px); bottom: calc(var(--bottom) + 18px); transform: none; width: 60px; height: 60px; }
     .brake.is-on { transform: scale(.96); }
   }
-  /* Мини-приложение Telegram держим вертикальным: открыли лёжа — просим повернуть телефон */
+  /* Играют только лёжа: телефон или планшет стоит — просим повернуть */
   .rotate { display: none; }
-  @media (orientation: landscape) and (pointer: coarse) {
-    .tg-portrait .rotate {
+  @media (orientation: portrait) and (pointer: coarse) {
+    .rotate {
       display: grid; place-items: center; position: fixed; inset: 0; z-index: 30; padding: 24px; text-align: center;
-      background: linear-gradient(#2b2560, #6f4f86 60%, #e9a98f); color: var(--ink); font-family: var(--display); font-weight: 700; font-size: 20px;
+      background: linear-gradient(#2b2560, #6f4f86 60%, #e9a98f); color: var(--ink); font-family: var(--display); font-weight: 700; font-size: 20px; line-height: 1.3;
     }
-    .tg-portrait .rotate svg { width: 64px; height: 64px; margin: 0 auto 14px; display: block; fill: none; stroke: var(--ink); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+    .rotate p { margin: 0; text-wrap: balance; }
+    .rotate small { display: block; max-width: 300px; margin: 12px auto 0; font-family: var(--body); font-weight: 400; font-size: 14px; line-height: 1.4; color: var(--ink-soft); text-wrap: balance; }
+    .rotate svg { width: 72px; height: 72px; margin: 0 auto 16px; display: block; fill: none; stroke: var(--ink); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
   }
   .no-touch .boost { width: 62px; height: 62px; }
   .no-touch .boost svg { width: 24px; height: 24px; }
@@ -318,7 +320,7 @@
 </button>
 
 <div class="toasts" id="toasts" aria-live="polite"></div>
-<div class="rotate" aria-live="polite"><div><svg viewBox="0 0 48 48"><rect x="15" y="6" width="18" height="34" rx="4"/><path d="M21 35h6M39 26a15 15 0 0 1-9 13m0 0 1-5m-1 5 5 1"/></svg><p data-i18n="rotate">Поверни телефон вертикально</p></div></div>
+<div class="rotate" id="rotate" aria-live="polite"><div><svg viewBox="0 0 48 48"><rect x="4" y="20" width="36" height="20" rx="4"/><path d="M35 27v6M10 14a17 17 0 0 1 24-5m0 0-1-5m1 5-5 1"/></svg><p data-i18n="rotate">Поверни устройство горизонтально</p><small data-i18n="rotateHint">Если экран не поворачивается, включи автоповорот</small></div></div>
 
 <section class="screen screen--menu" id="menu" hidden>
   <header class="brand">

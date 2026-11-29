@@ -2156,6 +2156,16 @@ platform.hooks.attached = () => {
 };
 addEventListener('resize', resize);
 addEventListener('resize', updateHints); // подсказка зависит от того, как держат телефон
+// игра только горизонтальная: телефон или планшет поставили — пауза под заставкой «поверни»
+const uprightQuery = matchMedia('(orientation: portrait) and (pointer: coarse)');
+addEventListener('resize', () => { if (uprightQuery.matches && G.state === 'play') pause(); });
+// в браузере на Android касание заставки открывает игру во весь экран и сам разворачивает экран
+document.getElementById('rotate').addEventListener('click', () => {
+  if (platform.name !== 'web' || !docEl.requestFullscreen) return;
+  Promise.resolve(document.fullscreenElement || docEl.requestFullscreen({ navigationUI: 'hide' }))
+    .then(() => screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape'))
+    .catch(() => {});
+});
 if (window.visualViewport) visualViewport.addEventListener('resize', resize);
 addEventListener('orientationchange', () => { setTimeout(resize, 250); input.tiltNeutral = null; });
 
