@@ -48,8 +48,18 @@ async function initTelegram() {
   if (tgAt('7.7')) call(() => tg.disableVerticalSwipes());
   if (tgAt('6.1')) { call(() => tg.setHeaderColor('#1b1640')); call(() => tg.setBackgroundColor('#1b1640')); }
   if (tgAt('7.10')) call(() => tg.setBottomBarColor('#1b1640'));
-  // на телефоне — во весь экран, без шапки Telegram
-  if (/^(android|ios)$/.test(tg.platform || '') && tgAt('8.0')) call(() => tg.requestFullscreen());
+  // на телефоне — во весь экран и только вертикально: как только экран стоит, фиксируем ориентацию
+  if (/^(android|ios)$/.test(tg.platform || '')) {
+    document.documentElement.classList.add('tg-portrait');
+    platform.portraitOnly = true;
+    if (tgAt('8.0')) {
+      call(() => tg.requestFullscreen());
+      let locked = false;
+      const lockUpright = () => { if (!locked && innerHeight >= innerWidth) { locked = true; call(() => tg.lockOrientation()); } };
+      lockUpright();
+      addEventListener('resize', lockUpright);
+    }
+  }
   if (tgAt('8.0')) {
     tg.onEvent('deactivated', () => platform.hooks.pause());
     tg.onEvent('activated', () => platform.hooks.resume());
@@ -149,7 +159,7 @@ platform.haptic = (kind) => {
 };
 
 /** Во время поездки экран не переворачивается, даже если телефон наклонили */
-platform.lockOrientation = (on) => { const tg = platform.tg; if (tg && tgAt('8.0')) call(() => (on ? tg.lockOrientation() : tg.unlockOrientation())); };
+platform.lockOrientation = (on) => { const tg = platform.tg; if (tg && !platform.portraitOnly && tgAt('8.0')) call(() => (on ? tg.lockOrientation() : tg.unlockOrientation())); };
 
 /** Кнопка «Назад» в шапке Telegram: в меню её нет, тогда Telegram показывает «Закрыть» */
 platform.setBack = (visible) => { const tg = platform.tg; if (tg && tgAt('6.1')) call(() => (visible ? tg.BackButton.show() : tg.BackButton.hide())); };

@@ -115,6 +115,20 @@
   .brake { display: none; background: rgba(255, 255, 255, .16); }
   .brake svg { fill: none; stroke: var(--ink); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
   .brake.is-on { box-shadow: 0 0 0 4px rgba(255, 110, 96, .4), 0 0 30px rgba(255, 110, 96, .6); }
+  /* Телефон стоя: ускорение по центру снизу, тормоз чуть левее */
+  @media (orientation: portrait) and (pointer: coarse) {
+    .brake { display: grid; left: calc(50% - 122px); bottom: calc(var(--bottom) + 18px); transform: none; width: 60px; height: 60px; }
+    .brake.is-on { transform: scale(.96); }
+  }
+  /* Мини-приложение Telegram держим вертикальным: открыли лёжа — просим повернуть телефон */
+  .rotate { display: none; }
+  @media (orientation: landscape) and (pointer: coarse) {
+    .tg-portrait .rotate {
+      display: grid; place-items: center; position: fixed; inset: 0; z-index: 30; padding: 24px; text-align: center;
+      background: linear-gradient(#2b2560, #6f4f86 60%, #e9a98f); color: var(--ink); font-family: var(--display); font-weight: 700; font-size: 20px;
+    }
+    .tg-portrait .rotate svg { width: 64px; height: 64px; margin: 0 auto 14px; display: block; fill: none; stroke: var(--ink); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  }
   .no-touch .boost { width: 62px; height: 62px; }
   .no-touch .boost svg { width: 24px; height: 24px; }
 
@@ -304,6 +318,7 @@
 </button>
 
 <div class="toasts" id="toasts" aria-live="polite"></div>
+<div class="rotate" aria-live="polite"><div><svg viewBox="0 0 48 48"><rect x="15" y="6" width="18" height="34" rx="4"/><path d="M21 35h6M39 26a15 15 0 0 1-9 13m0 0 1-5m-1 5 5 1"/></svg><p data-i18n="rotate">Поверни телефон вертикально</p></div></div>
 
 <section class="screen screen--menu" id="menu" hidden>
   <header class="brand">
